@@ -28,7 +28,14 @@ export function CobroModal({ doc, kind, onClose, onDone }: { doc: Doc | null; ki
   const [metodo, setMetodo] = useState("Transferencia");
   const [fecha, setFecha] = useState(today());
   const [busy, setBusy] = useState(false);
-  useEffect(() => { if (doc) { setMonto(saldoDe(doc)); setFecha(today()); } }, [doc]);
+  const [esDet, setEsDet] = useState(false);
+  const compra = kind === "compra" ? (doc as Compra | null) : null;
+  const detPend = compra?.detraccion && !compra.detraccion_pagada ? compra.detraccion : 0;
+  useEffect(() => {
+    if (!doc) return;
+    setFecha(today()); setEsDet(false);
+    setMonto(round2(saldoDe(doc) - detPend));
+  }, [doc]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!doc) return null;
   const saldo = saldoDe(doc);
   const tercero = kind === "venta" ? (doc as Venta).cliente_nombre : (doc as Compra).proveedor_nombre;
@@ -36,7 +43,7 @@ export function CobroModal({ doc, kind, onClose, onDone }: { doc: Doc | null; ki
     setBusy(true);
     try {
       if (kind === "venta") await registrarCobro(doc as Venta, Number(monto), metodo, fecha);
-      else await registrarPagoProveedor(doc as Compra, Number(monto), metodo, fecha);
+      else await registrarPagoProveedor(doc as Compra, Number(monto), esDet ? "Depósito Banco de la Nación" : metodo, fecha, esDet);
       toast(kind === "venta" ? "Cobro registrado" : "Pago registrado");
       onDone();
     } catch (e) { toast(e instanceof Error ? e.message : "Error", "error"); }
@@ -55,10 +62,22 @@ export function CobroModal({ doc, kind, onClose, onDone }: { doc: Doc | null; ki
         <Field label="Método"><select className="input" value={metodo} onChange={(e) => setMetodo(e.target.value)}>{["Transferencia", "Efectivo", "Yape", "Plin", "Cheque", "Depósito"].map((m) => <option key={m}>{m}</option>)}</select></Field>
         <Field label="Fecha"><input className="input" type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} /></Field>
       </div>
-      <div className="mt-3 flex gap-2 text-xs">
-        <button className="btn-outline py-1" onClick={() => setMonto(saldo)}>Saldo total</button>
-        <button className="btn-outline py-1" onClick={() => setMonto(round2(saldo / 2))}>50 %</button>
+      <div className="mt-3 flex flex-wrap gap-2 text-xs">
+        {detPend > 0 ? <>
+          <button className={`py-1 ${!esDet ? "btn-primary" : "btn-outline"}`} onClick={() => { setEsDet(false); setMonto(round2(saldo - detPend)); }}>Neto al proveedor {fmtMoney(round2(saldo - detPend))}</button>
+          <button className={`py-1 ${esDet ? "btn-primary" : "btn-outline"}`} onClick={() => { setEsDet(true); setMonto(detPend); }}>Detracción al Banco de la Nación {fmtMoney(detPend)}</button>
+        </> : <>
+          <button className="btn-outline py-1" onClick={() => setMonto(saldo)}>Saldo total</button>
+          <button className="btn-outline py-1" onClick={() => setMonto(round2(saldo / 2))}>50 %</button>
+        </>}
       </div>
+      {detPend > 0 && (
+        <p className="mt-3 rounded-lg bg-amber-50 p-2.5 text-xs text-amber-800 dark:bg-amber-500/10 dark:text-amber-200">
+          Esta compra tiene detracción de {fmtMoney(detPend)} ({compra?.detraccion_pct ?? "–"} %{compra?.detraccion_codigo ? `, código ${compra.detraccion_codigo}` : ""}).
+          Deposítala en la cuenta del proveedor en el Banco de la Nación y paga el resto directamente al proveedor.
+          {esDet && " Este pago se registrará como depósito de detracción."}
+        </p>
+      )}
     </Modal>
   );
 }

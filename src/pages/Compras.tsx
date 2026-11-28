@@ -1,16 +1,37 @@
-import { useEffect, useState } from "react";
-import { Ban, Eye, HandCoins, PackagePlus, Plus, Printer, ScanLine, ShoppingCart, Truck } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { Ban, Eye, HandCoins, PackagePlus, Plus, Printer, ShoppingCart, Truck } from "lucide-react";
 import * as db from "../lib/db";
 import { leerFactura, DatosFactura } from "../lib/ocr";
 import { CobroModal } from "./Cuentas";
 import { DataTable } from "../components/DataTable";
 import { ItemsEditor } from "../components/ItemsEditor";
 import { Comprobante } from "../components/Comprobante";
+import { LineaFactura, lineasDesde, ResumenLectura, TablaLineas, VisorFactura, ZonaSubida } from "../components/LectorFactura";
 import { Badge, Field, Modal, PageHeader, StatCard, useUI } from "../components/ui";
 import { useTable } from "../lib/hooks";
 import { anularCompra, registrarCompra, saldoDe } from "../lib/ops";
-import type { Compra, Item } from "../lib/types";
-import { fmtDate, fmtMoney, today } from "../lib/utils";
+import type { Compra, Item, Producto } from "../lib/types";
+import { desglose, fmtDate, fmtMoney, round2, today } from "../lib/utils";
+
+/** Códigos SPOT más usados (porcentajes referenciales; verifica el vigente en SUNAT). */
+const SPOT: { codigo: string; nombre: string; pct: number }[] = [
+  { codigo: "027", nombre: "Servicio de transporte de bienes", pct: 4 },
+  { codigo: "037", nombre: "Demás servicios gravados con el IGV", pct: 12 },
+  { codigo: "022", nombre: "Otros servicios empresariales", pct: 12 },
+  { codigo: "020", nombre: "Mantenimiento y reparación de bienes muebles", pct: 12 },
+  { codigo: "012", nombre: "Intermediación laboral y tercerización", pct: 12 },
+  { codigo: "019", nombre: "Arrendamiento de bienes", pct: 10 },
+  { codigo: "021", nombre: "Movimiento de carga", pct: 10 },
+  { codigo: "025", nombre: "Fabricación de bienes por encargo", pct: 10 },
+  { codigo: "030", nombre: "Contratos de construcción", pct: 4 },
+  { codigo: "004", nombre: "Recursos hidrobiológicos", pct: 4 },
+  { codigo: "001", nombre: "Azúcar y melaza de caña", pct: 10 },
+];
+const UMBRAL_DETRACCION = 700;
+
+const unidadDe = (u: string) =>
+  /^(KGM|KG|KILO)/.test(u) ? "KG" : /^(LTR|LT|LITRO)/.test(u) ? "LT" : /^(CJ|CAJA|BX)/.test(u) ? "CAJ" : /^BOT/.test(u) ? "BOT" : /^LAT/.test(u) ? "LAT" : /^(PAQ|PK)/.test(u) ? "PAQ" : /^(BOL|BG|SAC)/.test(u) ? "BOL" : "UND";
+const titulo = (s: string) => s.toLowerCase().replace(/(^|\s)\S/g, (c) => c.toUpperCase()).replace(/\b(\d+)\s?(Kg|G|L|Ml|Lt)\b/gi, (_, n, u) => `${n} ${u.toLowerCase()}`);
 
 export default function Compras() {
   const { rows, loading, reload } = useTable("compras");
@@ -19,68 +40,136 @@ export default function Compras() {
   const { toast, confirm } = useUI();
   const [nueva, setNueva] = useState(false);
   const [ver, setVer] = useState<Compra | null>(null);
+  const [pagar, setPagar] = useState<Compra | null>(null);
+
+  // Formulario
   const [provId, setProvId] = useState("");
   const [fecha, setFecha] = useState(today());
   const [documento, setDocumento] = useState("");
   const [items, setItems] = useState<Item[]>([]);
-  const [saving, setSaving] = useState(false);
   const [condicion, setCondicion] = useState<"CONTADO" | "CREDITO">("CONTADO");
   const [dias, setDias] = useState(30);
-  const [pagar, setPagar] = useState<Compra | null>(null);
-  const [ocr, setOcr] = useState<{ msg: string; pct: number } | null>(null);
+  const [saving, setSaving] = useState(false);
+  // Lectura de factura
+  const [progreso, setProgreso] = useState<{ msg: string; pct: number } | null>(null);
   const [leido, setLeido] = useState<DatosFactura | null>(null);
-
-  const escanear = async (file?: File) => {
-    if (!file) return;
-    setLeido(null);
-    try {
-      const emp = (await db.list("empresa"))[0];
-      const d = await leerFactura(file, emp?.ruc, (msg, pct) => setOcr({ msg, pct }));
-      setLeido(d);
-      if (d.numero) setDocumento(d.numero);
-      if (d.fecha) setFecha(d.fecha);
-      if (d.ruc) {
-        let prov = proveedores.rows.find((p) => p.num_doc === d.ruc);
-        if (!prov) {
-          prov = await db.insert("proveedores", { tipo_doc: "RUC", num_doc: d.ruc, razon_social: d.razonSocial ?? `Proveedor RUC ${d.ruc}`, email: "", telefono: "", direccion: "" });
-          await proveedores.reload();
-          toast("Proveedor nuevo registrado desde la factura");
-        }
-        setProvId(prov.id);
-      }
-      toast(d.ruc || d.total ? "Datos leídos de la factura. Revísalos antes de guardar." : "No se pudieron leer datos claros. Prueba con una imagen más nítida.", d.ruc || d.total ? "ok" : "error");
-    } catch (e) {
-      toast("No se pudo leer el archivo: " + (e instanceof Error ? e.message : String(e)), "error");
-    } finally { setOcr(null); }
-  };
+  const [archivo, setArchivo] = useState("");
+  const [lineas, setLineas] = useState<LineaFactura[]>([]);
+  // Detracción
+  const [detOn, setDetOn] = useState(false);
+  const [detCodigo, setDetCodigo] = useState("037");
+  const [detPct, setDetPct] = useState(12);
+  const [detMonto, setDetMonto] = useState(0);
+  const [detManual, setDetManual] = useState(false);
+  const [detCuenta, setDetCuenta] = useState("");
 
   useEffect(() => { if (nueva) { productos.reload(); proveedores.reload(); } }, [nueva]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const totalCompra = round2(lineas.reduce((a, l) => a + l.importe, 0) + items.reduce((a, i) => a + i.importe, 0));
+  const tot = desglose(totalCompra);
+  const detCalc = Math.round((totalCompra * detPct) / 100); // SUNAT: la detracción se deposita sin decimales
+  const detFinal = detOn ? (detManual ? detMonto : detCalc) : 0;
+
+  const reset = () => {
+    setProvId(""); setFecha(today()); setDocumento(""); setItems([]); setCondicion("CONTADO"); setDias(30);
+    setLeido(null); setArchivo(""); setLineas([]); setDetOn(false); setDetCodigo("037"); setDetPct(12); setDetMonto(0); setDetManual(false); setDetCuenta("");
+  };
+
+  const leer = async (file: File) => {
+    setLeido(null); setArchivo(file.name);
+    try {
+      const emp = (await db.list("empresa"))[0];
+      const d = await leerFactura(file, emp?.ruc, (msg, pct) => setProgreso({ msg, pct }));
+      const prods = await db.list("productos");
+      setLeido(d);
+      setLineas(lineasDesde(d, prods));
+      setItems([]);
+      if (d.numero) setDocumento(d.numero);
+      if (d.fecha) setFecha(d.fecha);
+      if (d.formaPago) setCondicion(d.formaPago);
+      if (d.fecha && d.vencimiento) {
+        const dd = Math.round((new Date(d.vencimiento).getTime() - new Date(d.fecha).getTime()) / 86400000);
+        if (dd > 0) { setCondicion("CREDITO"); setDias(dd); }
+      }
+      if (d.detraccion) {
+        setDetOn(true);
+        const spot = SPOT.find((s) => s.codigo === d.detraccion!.codigo);
+        if (d.detraccion.codigo) setDetCodigo(d.detraccion.codigo);
+        setDetPct(d.detraccion.porcentaje ?? spot?.pct ?? 12);
+        if (d.detraccion.monto != null) { setDetMonto(d.detraccion.monto); setDetManual(true); }
+        if (d.detraccion.cuenta) setDetCuenta(d.detraccion.cuenta);
+      }
+      if (d.ruc) {
+        const provs = await db.list("proveedores");
+        let prov = provs.find((p) => p.num_doc === d.ruc);
+        if (!prov) {
+          prov = await db.insert("proveedores", { tipo_doc: "RUC", num_doc: d.ruc, razon_social: d.razonSocial ?? `Proveedor RUC ${d.ruc}`, email: "", telefono: "", direccion: "", cuenta_detraccion: d.detraccion?.cuenta ?? null });
+          toast(`Proveedor nuevo registrado: ${prov.razon_social}`);
+        } else if (!d.detraccion?.cuenta && prov.cuenta_detraccion) setDetCuenta(prov.cuenta_detraccion);
+        await proveedores.reload();
+        setProvId(prov.id);
+      }
+      const n = d.items.length;
+      toast(n ? `Se leyeron ${n} línea${n > 1 ? "s" : ""} de la factura. Revisa antes de guardar.` : "Se leyó la cabecera, pero no los productos. Agrégalos manualmente.", n ? "ok" : "error");
+    } catch (e) {
+      toast("No se pudo leer el archivo: " + (e instanceof Error ? e.message : String(e)), "error");
+    } finally { setProgreso(null); }
+  };
+
+  const guardar = async () => {
+    const prov = proveedores.rows.find((p) => p.id === provId);
+    if (!prov) return toast("Selecciona un proveedor", "error");
+    if (!lineas.length && !items.length) return toast("Agrega al menos un producto", "error");
+    if (lineas.some((l) => !(l.cantidad > 0))) return toast("Hay líneas con cantidad en cero", "error");
+    if (detOn && !(detFinal > 0)) return toast("Indica el monto de la detracción", "error");
+    const venc = new Date(new Date(fecha + "T12:00:00").getTime() + dias * 86400000).toISOString().slice(0, 10);
+    setSaving(true);
+    try {
+      // 1. Crear los productos nuevos que vienen en la factura
+      let prods = await db.list("productos");
+      const finales: Item[] = [];
+      let maxCod = prods.reduce((m, p) => Math.max(m, Number(p.codigo.replace(/\D/g, "")) || 0), 0);
+      for (const l of lineas) {
+        if (l.destino === "gasto") {
+          finales.push({ producto_id: "", codigo: "GASTO", nombre: l.descripcion, cantidad: l.cantidad, precio: l.precio, importe: l.importe });
+          continue;
+        }
+        let p: Producto | undefined = prods.find((x) => x.id === l.destino);
+        if (l.destino === "nuevo") {
+          p = await db.insert("productos", {
+            codigo: "P" + String(++maxCod).padStart(4, "0"), nombre: titulo(l.descripcion), categoria: "Otros", unidad: unidadDe(l.unidad),
+            precio_compra: l.precio, precio_venta: round2(l.precio * 1.25), stock: 0, stock_minimo: 0,
+          });
+          prods = [...prods, p];
+        }
+        if (!p) throw new Error(`Elige un producto para "${l.descripcion}"`);
+        finales.push({ producto_id: p.id, codigo: p.codigo, nombre: p.nombre, cantidad: l.cantidad, precio: l.precio, importe: l.importe });
+      }
+      finales.push(...items);
+      // 2. Guardar la cuenta de detracciones del proveedor
+      if (detOn && detCuenta && detCuenta !== prov.cuenta_detraccion) await db.update("proveedores", prov.id, { cuenta_detraccion: detCuenta });
+      // 3. Registrar la compra (sube stock y registra el pago o la deuda)
+      const c = await registrarCompra({
+        fecha, proveedor_id: prov.id, proveedor_nombre: prov.razon_social, documento, items: finales, condicion, vencimiento: condicion === "CREDITO" ? venc : null,
+        detraccion: detOn ? detFinal : null, detraccion_pct: detOn ? detPct : null, detraccion_codigo: detOn ? detCodigo : null,
+      });
+      const nuevos = lineas.filter((l) => l.destino === "nuevo").length;
+      toast(`Compra ${c.numero} registrada${nuevos ? ` · ${nuevos} producto(s) nuevo(s) creados` : ""}`);
+      setNueva(false); reset(); reload(); productos.reload();
+    } catch (e) { toast(e instanceof Error ? e.message : "Error", "error"); }
+    finally { setSaving(false); }
+  };
 
   const mes = today().slice(0, 7);
   const regs = rows.filter((c) => c.estado === "REGISTRADA");
   const delMes = regs.filter((c) => c.fecha.startsWith(mes));
   const bajos = productos.rows.filter((p) => p.stock <= p.stock_minimo);
+  const detPendientes = regs.filter((c) => c.detraccion && !c.detraccion_pagada);
 
-  const guardar = async () => {
-    const prov = proveedores.rows.find((p) => p.id === provId);
-    if (!prov) return toast("Selecciona un proveedor", "error");
-    if (!items.length) return toast("Agrega al menos un producto", "error");
-    const venc = new Date(new Date(fecha + "T12:00:00").getTime() + dias * 86400000).toISOString().slice(0, 10);
-    setSaving(true);
-    try {
-      const c = await registrarCompra({ fecha, proveedor_id: prov.id, proveedor_nombre: prov.razon_social, documento, items, condicion, vencimiento: condicion === "CREDITO" ? venc : null });
-      toast(`Compra ${c.numero} registrada · stock actualizado`);
-      setNueva(false); reload(); productos.reload();
-    } catch (e) { toast(e instanceof Error ? e.message : "Error", "error"); }
-    finally { setSaving(false); }
-  };
-
-  const reponer = () => {
-    setItems(bajos.map((p) => {
-      const cantidad = Math.max(p.stock_minimo * 3 - p.stock, 1);
-      return { producto_id: p.id, codigo: p.codigo, nombre: p.nombre, cantidad, precio: p.precio_compra, importe: Math.round(cantidad * p.precio_compra * 100) / 100 };
-    }));
-  };
+  const reponer = () => setItems(bajos.map((p) => {
+    const cantidad = Math.max(p.stock_minimo * 3 - p.stock, 1);
+    return { producto_id: p.id, codigo: p.codigo, nombre: p.nombre, cantidad, precio: p.precio_compra, importe: round2(cantidad * p.precio_compra) };
+  }));
 
   const anular = async (c: Compra) => {
     if (!(await confirm(`¿Anular ${c.numero}? Se descontará del stock la mercadería ingresada.`))) return;
@@ -88,14 +177,90 @@ export default function Compras() {
     catch (e) { toast(e instanceof Error ? e.message : "Error", "error"); }
   };
 
+  const productosLibres = useMemo(() => productos.rows, [productos.rows]);
+
+  const formulario = (
+    <div className="space-y-4">
+      <ZonaSubida onFile={leer} progreso={progreso} compacto={!!leido} />
+      {leido && <ResumenLectura d={leido} sumaLineas={round2(lineas.reduce((a, l) => a + l.importe, 0))} />}
+
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <Field label="Proveedor *" className="sm:col-span-2">
+          <select className="input" value={provId} onChange={(e) => { setProvId(e.target.value); const p = proveedores.rows.find((x) => x.id === e.target.value); if (p?.cuenta_detraccion) setDetCuenta(p.cuenta_detraccion); }}>
+            <option value="">Selecciona un proveedor</option>
+            {proveedores.rows.map((p) => <option key={p.id} value={p.id}>{p.razon_social} · {p.num_doc}</option>)}
+          </select>
+        </Field>
+        <Field label="N.° factura del proveedor"><input className="input" placeholder="F001-000123" value={documento} onChange={(e) => setDocumento(e.target.value)} /></Field>
+        <Field label="Fecha de emisión"><input className="input" type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} /></Field>
+        <Field label="Condición">
+          <select className="input" value={condicion} onChange={(e) => setCondicion(e.target.value as "CONTADO" | "CREDITO")}><option value="CONTADO">Contado</option><option value="CREDITO">Crédito</option></select>
+        </Field>
+        {condicion === "CREDITO" && <Field label="Plazo (días)"><input className="input" type="number" min={1} value={dias} onChange={(e) => setDias(Number(e.target.value))} /></Field>}
+      </div>
+
+      {lineas.length > 0 && (
+        <div>
+          <p className="mb-2 text-sm font-semibold">Productos leídos de la factura</p>
+          <TablaLineas lineas={lineas} setLineas={setLineas} productos={productosLibres} />
+          {lineas.some((l) => l.destino === "nuevo") && <p className="mt-1.5 text-xs text-amber-700 dark:text-amber-300">Las líneas resaltadas se crearán como productos nuevos (categoría "Otros", precio de venta +25 %). Puedes asignarlas a un producto existente.</p>}
+        </div>
+      )}
+
+      <div>
+        <div className="mb-2 flex items-center justify-between">
+          <p className="text-sm font-semibold">{lineas.length ? "Otros productos (opcional)" : "Productos"}</p>
+          {bajos.length > 0 && !lineas.length && <button className="text-xs font-medium text-amber-700 underline dark:text-amber-300" onClick={reponer}>Cargar reposición sugerida ({bajos.length})</button>}
+        </div>
+        <ItemsEditor productos={productos.rows} items={items} setItems={setItems} precio="precio_compra" />
+      </div>
+
+      {/* Detracción */}
+      <div className={`rounded-lg border p-4 ${detOn ? "border-amber-300 bg-amber-50/60 dark:border-amber-500/40 dark:bg-amber-500/5" : "border-slate-200 dark:border-slate-800"}`}>
+        <label className="flex items-center gap-2 text-sm font-semibold">
+          <input type="checkbox" className="h-4 w-4" checked={detOn} onChange={(e) => setDetOn(e.target.checked)} />
+          Operación sujeta a detracción (SPOT)
+          {!detOn && totalCompra > UMBRAL_DETRACCION && lineas.some((l) => l.destino === "gasto") && <span className="text-xs font-normal text-amber-600">· servicio mayor a S/ {UMBRAL_DETRACCION}: revisa si aplica</span>}
+        </label>
+        {detOn && (
+          <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <Field label="Bien o servicio" className="sm:col-span-2">
+              <select className="input" value={detCodigo} onChange={(e) => { setDetCodigo(e.target.value); const s = SPOT.find((x) => x.codigo === e.target.value); if (s) { setDetPct(s.pct); setDetManual(false); } }}>
+                {!SPOT.some((s) => s.codigo === detCodigo) && <option value={detCodigo}>{detCodigo} · (leído de la factura)</option>}
+                {SPOT.map((s) => <option key={s.codigo} value={s.codigo}>{s.codigo} · {s.nombre} ({s.pct} %)</option>)}
+              </select>
+            </Field>
+            <Field label="Porcentaje"><input className="input" type="number" step="0.5" value={detPct} onChange={(e) => { setDetPct(Number(e.target.value)); setDetManual(false); }} /></Field>
+            <Field label="Monto (S/)"><input className="input" type="number" step="1" value={detManual ? detMonto : detCalc} onChange={(e) => { setDetMonto(Number(e.target.value)); setDetManual(true); }} /></Field>
+            <Field label="Cta. Banco de la Nación del proveedor" className="sm:col-span-2"><input className="input" placeholder="00-000-000000" value={detCuenta} onChange={(e) => setDetCuenta(e.target.value)} /></Field>
+            <div className="sm:col-span-2 flex items-end text-xs text-slate-600 dark:text-slate-300">
+              {detManual && Math.abs(detMonto - detCalc) > 1 && <span className="text-amber-600">El monto de la factura ({fmtMoney(detMonto)}) difiere del cálculo ({fmtMoney(detCalc)}). </span>}
+            </div>
+          </div>
+        )}
+      </div>
+
+      <div className="ml-auto w-full max-w-sm space-y-1 rounded-lg bg-slate-50 p-4 text-sm dark:bg-slate-800/50">
+        <div className="flex justify-between text-slate-500"><span>Op. gravada</span><span className="tabular-nums">{fmtMoney(tot.subtotal)}</span></div>
+        <div className="flex justify-between text-slate-500"><span>IGV 18 %</span><span className="tabular-nums">{fmtMoney(tot.igv)}</span></div>
+        <div className="flex justify-between border-t border-slate-200 pt-1 text-base font-semibold dark:border-slate-700"><span>Total de la factura</span><span className="tabular-nums">{fmtMoney(tot.total)}</span></div>
+        {detOn && <>
+          <div className="flex justify-between text-amber-700 dark:text-amber-300"><span>Detracción {detPct} % (al Banco de la Nación)</span><span className="tabular-nums">−{fmtMoney(detFinal)}</span></div>
+          <div className="flex justify-between font-semibold"><span>Neto a pagar al proveedor</span><span className="tabular-nums">{fmtMoney(round2(tot.total - detFinal))}</span></div>
+        </>}
+      </div>
+    </div>
+  );
+
   return (
     <>
-      <PageHeader title="Compras" subtitle="Registra el ingreso de mercadería de tus proveedores."
-        actions={<button className="btn-primary" onClick={() => { setProvId(""); setFecha(today()); setDocumento(""); setItems([]); setCondicion("CONTADO"); setDias(30); setLeido(null); setNueva(true); }}><Plus className="h-4 w-4" /> Nueva compra</button>} />
-      <div className="mb-4 grid gap-4 sm:grid-cols-3">
+      <PageHeader title="Compras" subtitle="Registra las facturas de tus proveedores: mercadería, servicios y detracciones."
+        actions={<button className="btn-primary" onClick={() => { reset(); setNueva(true); }}><Plus className="h-4 w-4" /> Nueva compra</button>} />
+      <div className="mb-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard label="Compras del mes" value={fmtMoney(delMes.reduce((a, c) => a + c.total, 0))} icon={<ShoppingCart className="h-4 w-4" />} hint={`${delMes.length} órdenes`} />
         <StatCard label="Proveedores activos" value={String(new Set(regs.map((c) => c.proveedor_id)).size)} icon={<Truck className="h-4 w-4" />} tone="green" />
         <StatCard label="Productos por reponer" value={String(bajos.length)} icon={<PackagePlus className="h-4 w-4" />} tone={bajos.length ? "amber" : "green"} hint="Stock en o bajo el mínimo" />
+        <StatCard label="Detracciones por depositar" value={fmtMoney(detPendientes.reduce((a, c) => a + (c.detraccion ?? 0), 0))} icon={<HandCoins className="h-4 w-4" />} tone={detPendientes.length ? "red" : "green"} hint={`${detPendientes.length} factura(s)`} />
       </div>
       <DataTable rows={rows} loading={loading} exportName="compras" onRowClick={setVer}
         columns={[
@@ -103,8 +268,8 @@ export default function Compras() {
           { key: "fecha", label: "Fecha", render: (r) => fmtDate(r.fecha) },
           { key: "proveedor_nombre", label: "Proveedor" },
           { key: "documento", label: "Doc. proveedor", className: "text-slate-500 tabular-nums" },
-          { key: "items", label: "Ítems", align: "right", value: (r) => r.items.length },
           { key: "total", label: "Total", align: "right", render: (r) => <span className="font-medium">{fmtMoney(r.total)}</span> },
+          { key: "detraccion", label: "Detracción", align: "right", value: (r) => r.detraccion ?? 0, render: (r) => r.detraccion ? <span className={r.detraccion_pagada ? "text-slate-500" : "font-medium text-amber-600"}>{fmtMoney(r.detraccion)}{r.detraccion_pagada ? " ✓" : ""}</span> : <span className="text-slate-300">—</span> },
           { key: "estado", label: "Estado", value: (r) => (r.estado === "ANULADA" ? "ANULADA" : saldoDe(r) > 0 ? "PENDIENTE" : "PAGADA"), render: (r) =>
             r.estado === "ANULADA" ? <Badge tone="red">ANULADA</Badge> : saldoDe(r) > 0 ? <Badge tone="amber">Debemos {fmtMoney(saldoDe(r))}</Badge> : <Badge tone="green">PAGADA</Badge> },
         ]}
@@ -116,59 +281,14 @@ export default function Compras() {
           </>
         )} />
 
-      <Modal open={nueva} onClose={() => setNueva(false)} title="Nueva compra" size="xl"
-        footer={<><button className="btn-outline" onClick={() => setNueva(false)}>Cancelar</button><button className="btn-primary" onClick={guardar} disabled={saving}>{saving ? "Registrando..." : "Registrar compra"}</button></>}>
-        <div className="mb-4 flex flex-col gap-3 rounded-lg border border-dashed border-brand-300 bg-brand-50/50 p-4 sm:flex-row sm:items-center dark:border-brand-500/40 dark:bg-brand-500/5">
-          <ScanLine className="h-8 w-8 shrink-0 text-brand-600" />
-          <div className="flex-1 text-sm">
-            <p className="font-medium">Escanear factura del proveedor</p>
-            <p className="text-slate-500">Sube la foto o el PDF y se llenan solos el RUC, el proveedor, el número y la fecha.</p>
-            {ocr && (
-              <div className="mt-2"><div className="h-1.5 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700"><div className="h-full bg-brand-600 transition-all" style={{ width: `${ocr.pct}%` }} /></div><p className="mt-1 text-xs text-slate-500">{ocr.msg}</p></div>
-            )}
+      <Modal open={nueva} onClose={() => setNueva(false)} title={leido ? `Nueva compra · ${archivo}` : "Nueva compra"} size={leido ? "full" : "xl"}
+        footer={<><button className="btn-outline" onClick={() => setNueva(false)}>Cancelar</button><button className="btn-primary" onClick={guardar} disabled={saving || !!progreso}>{saving ? "Registrando..." : "Registrar compra"}</button></>}>
+        {leido ? (
+          <div className="grid gap-5 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
+            <div className="lg:sticky lg:top-0 h-[420px] lg:h-[calc(100vh-210px)]"><VisorFactura paginas={leido.paginas} nombre={archivo} /></div>
+            <div className="min-w-0">{formulario}</div>
           </div>
-          <label className={`btn-primary cursor-pointer ${ocr ? "pointer-events-none opacity-50" : ""}`}>
-            <ScanLine className="h-4 w-4" /> {ocr ? "Leyendo..." : "Subir factura"}
-            <input type="file" accept="image/*,application/pdf" className="hidden" onChange={(e) => { escanear(e.target.files?.[0]); e.target.value = ""; }} />
-          </label>
-        </div>
-        {leido && (
-          <div className="mb-4 grid gap-2 rounded-lg bg-slate-50 p-3 text-sm sm:grid-cols-5 dark:bg-slate-800/50">
-            <div><p className="text-xs text-slate-500">RUC leído</p><p className="font-medium tabular-nums">{leido.ruc ?? "—"}</p></div>
-            <div className="sm:col-span-2"><p className="text-xs text-slate-500">Razón social</p><p className="truncate font-medium">{leido.razonSocial ?? "—"}</p></div>
-            <div><p className="text-xs text-slate-500">IGV leído</p><p className="font-medium">{leido.igv != null ? fmtMoney(leido.igv) : "—"}</p></div>
-            <div><p className="text-xs text-slate-500">Total leído</p><p className="font-semibold">{leido.total != null ? fmtMoney(leido.total) : "—"}</p></div>
-            {leido.total != null && items.length > 0 && (() => {
-              const calc = items.reduce((a, i) => a + i.importe, 0);
-              const ok = Math.abs(calc - leido.total!) < 0.5;
-              return <p className={`sm:col-span-5 text-xs font-medium ${ok ? "text-emerald-600" : "text-amber-600"}`}>{ok ? "✓ El total de los productos coincide con la factura." : `El total de los productos (${fmtMoney(calc)}) no coincide con la factura (${fmtMoney(leido.total!)}). Revisa cantidades y precios.`}</p>;
-            })()}
-            <details className="sm:col-span-5 text-xs text-slate-500"><summary className="cursor-pointer">Ver texto leído ({leido.metodo === "pdf-texto" ? "texto del PDF" : "OCR"})</summary><pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap rounded bg-white p-2 dark:bg-slate-900">{leido.texto}</pre></details>
-          </div>
-        )}
-        <div className="mb-4 grid gap-4 sm:grid-cols-3 lg:grid-cols-6">
-          <Field label="Proveedor *" className="sm:col-span-2">
-            <select className="input" value={provId} onChange={(e) => setProvId(e.target.value)}>
-              <option value="">Selecciona un proveedor</option>
-              {proveedores.rows.map((p) => <option key={p.id} value={p.id}>{p.razon_social} · {p.num_doc}</option>)}
-            </select>
-          </Field>
-          <Field label="N.° factura del proveedor"><input className="input" placeholder="F001-000123" value={documento} onChange={(e) => setDocumento(e.target.value)} /></Field>
-          <Field label="Fecha"><input className="input" type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} /></Field>
-          <Field label="Condición">
-            <select className="input" value={condicion} onChange={(e) => setCondicion(e.target.value as "CONTADO" | "CREDITO")}><option value="CONTADO">Contado</option><option value="CREDITO">Crédito</option></select>
-          </Field>
-          {condicion === "CREDITO" && (
-            <Field label="Plazo"><select className="input" value={dias} onChange={(e) => setDias(Number(e.target.value))}>{[15, 30, 45, 60, 90].map((d) => <option key={d} value={d}>{d} días</option>)}</select></Field>
-          )}
-        </div>
-        {bajos.length > 0 && (
-          <div className="mb-3 flex items-center justify-between rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:bg-amber-500/10 dark:text-amber-200">
-            <span>{bajos.length} producto(s) con stock bajo.</span>
-            <button className="font-medium underline" onClick={reponer}>Cargar sugerencia de reposición</button>
-          </div>
-        )}
-        <ItemsEditor productos={productos.rows} items={items} setItems={setItems} precio="precio_compra" />
+        ) : formulario}
       </Modal>
 
       <CobroModal doc={pagar} kind="compra" onClose={() => setPagar(null)} onDone={() => { setPagar(null); reload(); }} />

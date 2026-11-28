@@ -39,12 +39,15 @@ export function buildSeed() {
   const proveedores: Proveedor[] = [
     ["20100055237", "Alicorp S.A.A."], ["20100190797", "Gloria S.A."], ["20330262428", "Molitalia S.A."],
     ["20100123330", "Costeño Alimentos S.A.C."], ["20512345670", "Distribuidora Norte Chico S.A.C."],
+    ["20512398765", "Transportes y Servicios Ramírez S.A.C."],
   ].map(([num_doc, razon_social]) => ({
-    id: id("prv"), tipo_doc: "RUC" as const, num_doc, razon_social, direccion: "Lima, Perú",
+    id: id("prv"), tipo_doc: "RUC" as const, num_doc, razon_social, direccion: "Lima, Perú", cuenta_detraccion: num_doc === "20512398765" ? "00-051-123456" : null,
     email: "compras@" + razon_social.split(" ")[0].toLowerCase().replace(/\W/g, "") + ".pe", telefono: "(01) " + Math.floor(2000000 + rnd() * 7000000),
     created_at: iso(now),
   }));
 
+  const transportista = proveedores[proveedores.length - 1];
+  const mercaderia = proveedores.slice(0, -1);
   const catalog: [string, string, string, number, number, number][] = [
     ["Arroz Extra Costeño 5 kg", "Abarrotes", "BOL", 17.5, 22.9, 8],
     ["Azúcar Rubia 1 kg", "Abarrotes", "BOL", 3.2, 4.2, 20],
@@ -125,7 +128,7 @@ export function buildSeed() {
         return { producto_id: p.id, codigo: p.codigo, nombre: p.nombre, cantidad, precio: p.precio_compra, importe: round2(cantidad * p.precio_compra) };
       }).filter((i) => i.cantidad >= 20);
       if (!items.length) continue;
-      const prov = pick(proveedores);
+      const prov = pick(mercaderia);
       const tot = desglose(items.reduce((a, i) => a + i.importe, 0));
       const numero = "OC-" + String(++nc).padStart(6, "0");
       const credito = ev.d.getDate() >= 10; // la compra de quincena se paga a 30 días
@@ -186,6 +189,24 @@ export function buildSeed() {
     } else {
       for (const [categoria, descripcion, monto] of [["Alquiler", "Alquiler de almacén", 1800], ["Servicios", "Luz, agua e internet", 380 + Math.round(rnd() * 90)]] as const) {
         finanzas.push({ id: id("fin"), fecha: ymd(ev.d), tipo: "EGRESO", categoria, descripcion, monto, created_at: iso(ev.d) });
+      }
+      // Servicio de transporte con detracción (4 %, código 027)
+      {
+        const numero = "OC-" + String(++nc).padStart(6, "0");
+        const tot = desglose(1298);
+        const reciente = now.getTime() - ev.d.getTime() < 20 * 86400000;
+        const det = 52;
+        const prov = transportista;
+        compras.push({
+          id: id("cmp"), numero, fecha: ymd(ev.d), proveedor_id: prov.id, proveedor_nombre: prov.razon_social, documento: "F001-" + String(800 + nc).padStart(8, "0"),
+          items: [{ producto_id: "", codigo: "GASTO", nombre: "Servicio de transporte de carga Lima - Huacho", cantidad: 1, precio: 1298, importe: 1298 }],
+          ...tot, estado: "REGISTRADA", created_at: iso(ev.d), condicion: reciente ? "CREDITO" : "CONTADO", vencimiento: reciente ? ymd(new Date(ev.d.getTime() + 30 * 86400000)) : null,
+          pagado: reciente ? 0 : tot.total, detraccion: det, detraccion_pct: 4, detraccion_codigo: "027", detraccion_pagada: !reciente,
+        });
+        if (!reciente) {
+          finanzas.push({ id: id("fin"), fecha: ymd(ev.d), tipo: "EGRESO", categoria: "Compras", descripcion: `Compra a ${prov.razon_social} (neto)`, monto: tot.total - det, referencia: numero, created_at: iso(ev.d) });
+          finanzas.push({ id: id("fin"), fecha: ymd(ev.d), tipo: "EGRESO", categoria: "Detracciones", descripcion: `Detracción 4% · ${prov.razon_social}`, monto: det, referencia: numero, created_at: iso(ev.d) });
+        }
       }
       // Planilla del mes anterior, calculada con el módulo de planillas y pagada los primeros días
       const prev = new Date(ev.d.getFullYear(), ev.d.getMonth() - 1, 15);

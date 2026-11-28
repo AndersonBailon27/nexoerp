@@ -53,7 +53,7 @@ export function Empty({ text = "No hay registros todavía" }: { text?: string })
   );
 }
 
-export function Modal({ open, onClose, title, children, footer, size = "md" }: { open: boolean; onClose: () => void; title: string; children: ReactNode; footer?: ReactNode; size?: "md" | "lg" | "xl" }) {
+export function Modal({ open, onClose, title, children, footer, size = "md" }: { open: boolean; onClose: () => void; title: string; children: ReactNode; footer?: ReactNode; size?: "md" | "lg" | "xl" | "full" }) {
   useEffect(() => {
     if (!open) return;
     const h = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -61,7 +61,7 @@ export function Modal({ open, onClose, title, children, footer, size = "md" }: {
     return () => window.removeEventListener("keydown", h);
   }, [open, onClose]);
   if (!open) return null;
-  const w = { md: "max-w-lg", lg: "max-w-2xl", xl: "max-w-4xl" }[size];
+  const w = { md: "max-w-lg", lg: "max-w-2xl", xl: "max-w-4xl", full: "max-w-[1500px]" }[size];
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-900/50 p-4 backdrop-blur-sm sm:p-8" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className={cn("card w-full", w)}>

@@ -7,6 +7,7 @@ export interface Cliente extends Base {
   email?: string;
   telefono?: string;
   direccion?: string;
+  cuenta_detraccion?: string | null; // solo proveedores: cuenta en el Banco de la Nación
 }
 export type Proveedor = Cliente;
 
@@ -57,6 +58,10 @@ export interface Compra extends Base {
   condicion?: Condicion;
   vencimiento?: string | null;
   pagado?: number;
+  detraccion?: number | null; // monto de la detracción (SPOT)
+  detraccion_pct?: number | null;
+  detraccion_codigo?: string | null;
+  detraccion_pagada?: boolean;
 }
 
 export interface Kardex extends Base {

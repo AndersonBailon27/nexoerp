@@ -40,9 +40,16 @@ npx gh-pages -d dist    # sube la carpeta dist a la rama gh-pages
 
 El **primer usuario que se registra es Administrador**. Los siguientes quedan como *Pendiente* hasta que un administrador les asigne un rol en **Usuarios y roles**. La restricción se aplica en la base de datos (políticas RLS), no solo en el menú.
 
-### OCR de facturas
+### Lectura de facturas de proveedores
 
-En **Compras → Nueva compra → Subir factura**: los PDF electrónicos se leen directamente; las fotos y PDF escaneados pasan por Tesseract.js (gratis, en el navegador). Se extraen RUC, razón social, serie-número, fecha, IGV y total, y se compara el total con los productos ingresados.
+En **Compras → Nueva compra** arrastra el PDF o la foto de la factura. La factura se muestra a la izquierda y el formulario a la derecha, ya lleno:
+
+- Cabecera: RUC y razón social del emisor (si el proveedor no existe, se crea), serie-número, fecha de emisión y vencimiento, forma de pago.
+- Detalle: cada línea con cantidad, unidad, descripción y precio. Se empareja con tus productos por nombre; si no existe se crea, o se registra como gasto/servicio sin stock.
+- Totales: op. gravada, IGV y total, y se verifica que las líneas cuadren con el total.
+- **Detracción (SPOT)**: código del bien o servicio, porcentaje, monto y cuenta del proveedor en el Banco de la Nación. Al pagar se separa el neto al proveedor y el depósito de la detracción.
+
+Los PDF electrónicos se leen directamente (sin internet); las fotos y PDF escaneados usan OCR con Tesseract.js.
 
 ### Planillas
 
@@ -63,7 +70,7 @@ Usuarios demo (contraseña `demo123`): `admin@nexoerp.pe`, `ventas@nexoerp.pe`, 
 ## 2. Conectarlo a Supabase (gratis, datos en la nube)
 
 1. Crea una cuenta y un proyecto nuevo en https://supabase.com (plan Free).
-2. Ve a **SQL Editor → New query**, pega el contenido de `supabase/schema.sql` y pulsa **Run**. Luego haz lo mismo con `supabase/migracion-v2.sql`.
+2. Ve a **SQL Editor → New query**, pega el contenido de `supabase/schema.sql` y pulsa **Run**. Luego haz lo mismo con `supabase/migracion-v2.sql` y `supabase/migracion-v3.sql`.
 3. Ve a **Project Settings → API** y copia la **Project URL** y la **anon public key**.
 4. Copia `.env.example` como `.env` y pega esos dos valores.
 5. Ve a **Authentication → Users → Add user** y crea tu usuario (o regístrate desde la pantalla de login).

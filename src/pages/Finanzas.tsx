@@ -8,7 +8,7 @@ import { useTable } from "../lib/hooks";
 import type { MovFinanza } from "../lib/types";
 import { fmtDate, fmtMoney, today } from "../lib/utils";
 
-const CATS = { INGRESO: ["Ventas", "Préstamos", "Aporte de capital", "Otros ingresos"], EGRESO: ["Alquiler", "Servicios", "Planilla", "Impuestos", "Transporte", "Marketing", "Mantenimiento", "Compras", "Otros gastos"] };
+const CATS = { INGRESO: ["Ventas", "Préstamos", "Aporte de capital", "Otros ingresos"], EGRESO: ["Alquiler", "Servicios", "Planilla", "Impuestos", "Transporte", "Marketing", "Mantenimiento", "Compras", "Detracciones", "Otros gastos"] };
 const COLORS = ["#2546ea", "#0ea5e9", "#14b8a6", "#f59e0b", "#ef4444", "#8b5cf6", "#64748b", "#ec4899", "#84cc16"];
 
 export default function Finanzas() {

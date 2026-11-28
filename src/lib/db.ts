@@ -31,14 +31,14 @@ function ensureSeed(force = false) {
   if (seeded && !force) return;
   seeded = true;
   let has = false;
-  try { has = !!localStorage.getItem(PREFIX + "seeded-v2"); } catch { /* */ }
+  try { has = !!localStorage.getItem(PREFIX + "seeded-v3"); } catch { /* */ }
   if (has && !force) return;
   const seed = buildSeed();
   for (const [t, rows] of Object.entries(seed)) {
     memory[t] = rows;
     try { localStorage.setItem(PREFIX + t, JSON.stringify(rows)); } catch { /* */ }
   }
-  try { localStorage.setItem(PREFIX + "seeded-v2", "1"); } catch { /* */ }
+  try { localStorage.setItem(PREFIX + "seeded-v3", "1"); } catch { /* */ }
 }
 
 export function resetDemo() {

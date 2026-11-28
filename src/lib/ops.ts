@@ -63,7 +63,14 @@ export async function registrarCompra(data: Omit<Compra, "id" | "numero" | "subt
     await moverStock(p, it.cantidad, "ENTRADA", numero);
     if (p.precio_compra !== it.precio) await db.update("productos", p.id, { precio_compra: it.precio });
   }
-  if (!credito) await db.insert("finanzas", { fecha: data.fecha, tipo: "EGRESO", categoria: "Compras", descripcion: `Compra a ${data.proveedor_nombre}`, monto: tot.total, referencia: numero });
+  if (!credito) {
+    const det = round2(data.detraccion ?? 0);
+    await db.insert("finanzas", { fecha: data.fecha, tipo: "EGRESO", categoria: "Compras", descripcion: `Compra a ${data.proveedor_nombre}${det ? " (neto)" : ""}`, monto: round2(tot.total - det), referencia: numero });
+    if (det) {
+      await db.insert("finanzas", { fecha: data.fecha, tipo: "EGRESO", categoria: "Detracciones", descripcion: `Detracción ${data.detraccion_pct ?? ""}% · ${data.documento || numero} · ${data.proveedor_nombre}`, monto: det, referencia: numero });
+      await db.update("compras", compra.id, { detraccion_pagada: true });
+    }
+  }
   return compra;
 }
 
@@ -106,12 +113,15 @@ export async function registrarCobro(v: Venta, monto: number, metodo: string, fe
   await db.insert("finanzas", { fecha, tipo: "INGRESO", categoria: "Cobranzas", descripcion: `Cobro de ${v.numero} · ${v.cliente_nombre}`, monto: round2(monto), referencia: v.numero });
 }
 
-export async function registrarPagoProveedor(c: Compra, monto: number, metodo: string, fecha = today()) {
+export async function registrarPagoProveedor(c: Compra, monto: number, metodo: string, fecha = today(), esDetraccion = false) {
   const saldo = saldoDe(c);
   if (monto <= 0 || monto > saldo + 0.001) throw new Error(`El monto debe estar entre S/ 0.01 y el saldo (S/ ${saldo.toFixed(2)})`);
-  await db.insert("pagos", { fecha, tipo: "PAGO", documento_id: c.id, documento_numero: c.numero, tercero: c.proveedor_nombre, monto: round2(monto), metodo });
-  await db.update("compras", c.id, { pagado: round2(pagadoDe(c) + monto) });
-  await db.insert("finanzas", { fecha, tipo: "EGRESO", categoria: "Pago a proveedores", descripcion: `Pago de ${c.numero} · ${c.proveedor_nombre}`, monto: round2(monto), referencia: c.numero });
+  if (esDetraccion && c.detraccion_pagada) throw new Error("La detracción de esta compra ya fue depositada");
+  await db.insert("pagos", { fecha, tipo: "PAGO", documento_id: c.id, documento_numero: c.numero, tercero: esDetraccion ? `Detracción · ${c.proveedor_nombre}` : c.proveedor_nombre, monto: round2(monto), metodo });
+  await db.update("compras", c.id, { pagado: round2(pagadoDe(c) + monto), ...(esDetraccion ? { detraccion_pagada: true } : {}) });
+  await db.insert("finanzas", esDetraccion
+    ? { fecha, tipo: "EGRESO", categoria: "Detracciones", descripcion: `Detracción de ${c.documento || c.numero} · ${c.proveedor_nombre}`, monto: round2(monto), referencia: c.numero }
+    : { fecha, tipo: "EGRESO", categoria: "Pago a proveedores", descripcion: `Pago de ${c.numero} · ${c.proveedor_nombre}`, monto: round2(monto), referencia: c.numero });
 }
 
 /* ---------------- Cotizaciones ---------------- */

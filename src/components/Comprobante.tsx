@@ -41,9 +41,9 @@ export function Comprobante({ doc, kind }: { doc: Venta | Compra | Cotizacion; k
         <thead><tr className="border-b border-slate-300 text-left text-xs uppercase text-slate-500 dark:border-slate-700">
           <th className="py-2">Cant.</th><th className="py-2">Descripción</th><th className="py-2 text-right">P. unit.</th><th className="py-2 text-right">Importe</th></tr></thead>
         <tbody>
-          {doc.items.map((i) => (
-            <tr key={i.producto_id} className="border-b border-slate-100 dark:border-slate-800">
-              <td className="py-2">{i.cantidad}</td><td className="py-2">{i.nombre}</td>
+          {doc.items.map((i, k) => (
+            <tr key={i.producto_id || k} className="border-b border-slate-100 dark:border-slate-800">
+              <td className="py-2">{i.cantidad}</td><td className="py-2">{i.nombre}{!i.producto_id && <span className="ml-1 text-xs text-slate-400">(gasto)</span>}</td>
               <td className="py-2 text-right tabular-nums">{fmtMoney(i.precio)}</td><td className="py-2 text-right tabular-nums">{fmtMoney(i.importe)}</td>
             </tr>
           ))}
@@ -53,6 +53,10 @@ export function Comprobante({ doc, kind }: { doc: Venta | Compra | Cotizacion; k
         <div className="flex justify-between"><span>Op. gravada</span><span className="tabular-nums">{fmtMoney(doc.subtotal)}</span></div>
         <div className="flex justify-between"><span>IGV 18 %</span><span className="tabular-nums">{fmtMoney(doc.igv)}</span></div>
         <div className="flex justify-between border-t border-slate-300 pt-1 text-base font-bold dark:border-slate-700"><span>Total</span><span className="tabular-nums">{fmtMoney(doc.total)}</span></div>
+        {c?.detraccion ? <>
+          <div className="flex justify-between text-amber-700 dark:text-amber-300"><span>Detracción {c.detraccion_pct ?? ""} %</span><span className="tabular-nums">−{fmtMoney(c.detraccion)}</span></div>
+          <div className="flex justify-between font-semibold"><span>Neto al proveedor</span><span className="tabular-nums">{fmtMoney(doc.total - c.detraccion)}</span></div>
+        </> : null}
       </div>
       {q?.observaciones && <p className="mt-4 rounded-lg bg-slate-50 p-3 text-xs text-slate-600 dark:bg-slate-800/50 dark:text-slate-300"><b>Condiciones:</b> {q.observaciones}</p>}
       {v && v.tipo_comprobante !== "NOTA DE VENTA" && (

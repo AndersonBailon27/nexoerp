@@ -39,7 +39,7 @@ export function Clientes() {
 
 export function Proveedores() {
   return <CrudPage table="proveedores" title="Proveedores" subtitle="Empresas a las que les compras mercadería." singular="Proveedor"
-    columns={personaCols} fields={personaFields} defaults={{ tipo_doc: "RUC" }}
+    columns={personaCols} fields={[...personaFields, { key: "cuenta_detraccion", label: "Cta. detracciones (Banco de la Nación)", span: 2 }]} defaults={{ tipo_doc: "RUC" }}
     validate={(d, rows, id) => docValid(d) ?? unico("num_doc", "documento")(d, rows as unknown as Record<string, unknown>[], id)} />;
 }
 
