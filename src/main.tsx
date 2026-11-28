@@ -1,19 +1,23 @@
-import React from "react";
+import React, { lazy, Suspense } from "react";
 import ReactDOM from "react-dom/client";
 import { HashRouter, Navigate, Route, Routes } from "react-router-dom";
 import "./index.css";
 import { AuthProvider, useAuth } from "./lib/auth";
 import { UIProvider, Spinner } from "./components/ui";
 import { Layout } from "./components/Layout";
-import Login from "./pages/Login";
+import Login, { Pendiente } from "./pages/Login";
 import Dashboard from "./pages/Dashboard";
-import Ventas from "./pages/Ventas";
-import Compras from "./pages/Compras";
-import Kardex from "./pages/Kardex";
-import Finanzas from "./pages/Finanzas";
-import Reportes from "./pages/Reportes";
-import Configuracion from "./pages/Configuracion";
 import { Clientes, Productos, Proveedores, RRHH } from "./pages/Maestros";
+const Ventas = lazy(() => import("./pages/Ventas"));
+const Compras = lazy(() => import("./pages/Compras"));
+const Kardex = lazy(() => import("./pages/Kardex"));
+const Finanzas = lazy(() => import("./pages/Finanzas"));
+const Reportes = lazy(() => import("./pages/Reportes"));
+const Configuracion = lazy(() => import("./pages/Configuracion"));
+const Cuentas = lazy(() => import("./pages/Cuentas"));
+const Cotizaciones = lazy(() => import("./pages/Cotizaciones"));
+const Planillas = lazy(() => import("./pages/Planillas"));
+const Usuarios = lazy(() => import("./pages/Usuarios"));
 
 try { if (localStorage.getItem("nexoerp:dark") === "1") document.documentElement.classList.add("dark"); } catch { /* */ }
 
@@ -21,7 +25,9 @@ function App() {
   const { user, loading } = useAuth();
   if (loading) return <Spinner />;
   if (!user) return <Login />;
+  if (user.rol === "Pendiente" || !user.activo) return <Pendiente />;
   return (
+    <Suspense fallback={<Spinner />}>
     <Routes>
       <Route element={<Layout />}>
         <Route index element={<Dashboard />} />
@@ -32,12 +38,18 @@ function App() {
         <Route path="productos" element={<Productos />} />
         <Route path="kardex" element={<Kardex />} />
         <Route path="finanzas" element={<Finanzas />} />
-        <Route path="rrhh" element={<RRHH />} />
+        <Route path="empleados" element={<RRHH />} />
+        <Route path="rrhh" element={<Navigate to="/empleados" replace />} />
+        <Route path="cuentas" element={<Cuentas />} />
+        <Route path="cotizaciones" element={<Cotizaciones />} />
+        <Route path="planillas" element={<Planillas />} />
+        <Route path="usuarios" element={<Usuarios />} />
         <Route path="reportes" element={<Reportes />} />
         <Route path="configuracion" element={<Configuracion />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>
+    </Suspense>
   );
 }
 

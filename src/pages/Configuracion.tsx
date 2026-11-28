@@ -4,6 +4,7 @@ import { Field, PageHeader, useUI } from "../components/ui";
 import * as db from "../lib/db";
 import { isCloud } from "../lib/supabase";
 import type { Empresa } from "../lib/types";
+import { PARAMS } from "../lib/planilla";
 
 export default function Configuracion() {
   const { toast, confirm } = useUI();
@@ -73,7 +74,8 @@ export default function Configuracion() {
           </div>
           <div className="card p-6">
             <div className="flex items-center gap-3"><div className="rounded-lg bg-brand-50 p-2 text-brand-600 dark:bg-brand-500/10"><Database className="h-5 w-5" /></div><h3 className="font-semibold">Acerca de</h3></div>
-            <p className="mt-3 text-sm text-slate-500">NexoERP v1.0 · React + TypeScript + Tailwind CSS + Supabase.</p>
+            <p className="mt-3 text-sm text-slate-500">NexoERP v2.0 · React + TypeScript + Tailwind CSS + Supabase.</p>
+            <p className="mt-2 text-xs text-slate-500">Parámetros laborales: RMV S/ {PARAMS.RMV.toLocaleString("es-PE")} · ONP 13 % · AFP 10 % + prima 1.37 % + comisión · EsSalud 9 %. Se editan en <code>src/lib/planilla.ts</code>.</p>
           </div>
         </div>
       </div>

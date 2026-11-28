@@ -1,15 +1,17 @@
 import { useEffect, useState } from "react";
 import * as db from "../lib/db";
-import type { Compra, Empresa, Venta } from "../lib/types";
+import type { Compra, Cotizacion, Empresa, Venta } from "../lib/types";
 import { fmtDate, fmtMoney } from "../lib/utils";
 
 /** Vista imprimible de una venta (comprobante) o compra (orden). */
-export function Comprobante({ doc, kind }: { doc: Venta | Compra; kind: "venta" | "compra" }) {
+export function Comprobante({ doc, kind }: { doc: Venta | Compra | Cotizacion; kind: "venta" | "compra" | "cotizacion" }) {
   const [emp, setEmp] = useState<Empresa | null>(null);
   useEffect(() => { db.list("empresa").then((r) => setEmp(r[0] ?? null)).catch(() => {}); }, []);
   const v = kind === "venta" ? (doc as Venta) : null;
   const c = kind === "compra" ? (doc as Compra) : null;
-  const titulo = v ? (v.tipo_comprobante === "NOTA DE VENTA" ? "NOTA DE VENTA" : `${v.tipo_comprobante} DE VENTA`) : "ORDEN DE COMPRA";
+  const q = kind === "cotizacion" ? (doc as Cotizacion) : null;
+  const titulo = v ? (v.tipo_comprobante === "NOTA DE VENTA" ? "NOTA DE VENTA" : `${v.tipo_comprobante} DE VENTA`) : q ? "COTIZACIÓN" : "ORDEN DE COMPRA";
+  const cond = (v ?? c)?.condicion === "CREDITO" ? `Crédito · vence ${fmtDate((v ?? c)!.vencimiento ?? "")}` : null;
 
   return (
     <div id="print-area" className="text-sm text-slate-800 dark:text-slate-100">
@@ -26,12 +28,14 @@ export function Comprobante({ doc, kind }: { doc: Venta | Compra; kind: "venta" 
         </div>
       </div>
       <div className="mt-5 grid gap-1 rounded-lg bg-slate-50 p-3 sm:grid-cols-2 dark:bg-slate-800/50">
-        <p><span className="text-slate-500">{v ? "Cliente" : "Proveedor"}:</span> <b>{v ? v.cliente_nombre : c!.proveedor_nombre}</b></p>
+        <p><span className="text-slate-500">{c ? "Proveedor" : "Cliente"}:</span> <b>{c ? c.proveedor_nombre : (v ?? q)!.cliente_nombre}</b></p>
         <p><span className="text-slate-500">Fecha:</span> {fmtDate(doc.fecha)}</p>
-        {v && <p><span className="text-slate-500">Documento:</span> {v.cliente_doc}</p>}
+        {(v || q) && <p><span className="text-slate-500">Documento:</span> {(v ?? q)!.cliente_doc}</p>}
         {v && <p><span className="text-slate-500">Pago:</span> {v.metodo_pago}</p>}
+        {cond && <p><span className="text-slate-500">Condición:</span> {cond}</p>}
+        {q && <p><span className="text-slate-500">Válida hasta:</span> {fmtDate(q.validez)}</p>}
         {c && <p><span className="text-slate-500">Doc. proveedor:</span> {c.documento || "-"}</p>}
-        {doc.estado === "ANULADA" && <p className="font-bold text-red-600">DOCUMENTO ANULADO</p>}
+        {(doc.estado as string) === "ANULADA" && <p className="font-bold text-red-600">DOCUMENTO ANULADO</p>}
       </div>
       <table className="mt-4 min-w-full">
         <thead><tr className="border-b border-slate-300 text-left text-xs uppercase text-slate-500 dark:border-slate-700">
@@ -50,6 +54,7 @@ export function Comprobante({ doc, kind }: { doc: Venta | Compra; kind: "venta" 
         <div className="flex justify-between"><span>IGV 18 %</span><span className="tabular-nums">{fmtMoney(doc.igv)}</span></div>
         <div className="flex justify-between border-t border-slate-300 pt-1 text-base font-bold dark:border-slate-700"><span>Total</span><span className="tabular-nums">{fmtMoney(doc.total)}</span></div>
       </div>
+      {q?.observaciones && <p className="mt-4 rounded-lg bg-slate-50 p-3 text-xs text-slate-600 dark:bg-slate-800/50 dark:text-slate-300"><b>Condiciones:</b> {q.observaciones}</p>}
       {v && v.tipo_comprobante !== "NOTA DE VENTA" && (
         <p className="mt-6 text-center text-xs text-slate-400">Representación interna. Para validez tributaria, el comprobante debe emitirse electrónicamente ante SUNAT.</p>
       )}

@@ -18,18 +18,35 @@ npx gh-pages -d dist    # sube la carpeta dist a la rama gh-pages
 
 ## Módulos
 
-| Módulo | Qué hace |
-|---|---|
-| Panel principal | Indicadores del mes, ventas vs. compras, stock bajo, top productos |
-| Ventas | Boletas, facturas y notas de venta con IGV; descuenta stock; impresión/PDF; anulación |
-| Clientes / Proveedores | Directorio con validación de DNI y RUC |
-| Compras | Órdenes de compra; suben stock; sugerencia automática de reposición |
-| Productos | Catálogo, precios, margen, ajuste de stock |
-| Kardex | Historial de entradas, salidas y ajustes con saldo |
-| Finanzas | Flujo de caja, ingresos y egresos, gastos por categoría |
-| Recursos humanos | Personal, cargos, sueldos y costo de planilla |
-| Reportes | Ventas y utilidad por producto, categoría, cliente, pago o día; exportación a Excel |
-| Configuración | Datos de la empresa para los comprobantes |
+| Área | Módulo | Qué hace |
+|---|---|---|
+| General | Panel principal | Indicadores del mes, ventas vs. compras, cobranza vencida, stock bajo, top productos |
+| Comercial | Ventas | Boletas, facturas y notas de venta con IGV; contado o crédito; descuenta stock; impresión/PDF; anulación |
+| | Cotizaciones | Proformas imprimibles con validez; aceptar/rechazar; convertir en venta con un clic |
+| | Clientes | Directorio con validación de DNI y RUC |
+| Abastecimiento | Compras | Órdenes de compra al contado o crédito; suben stock; reposición sugerida; **lectura de facturas por OCR** (foto o PDF) |
+| | Proveedores | Directorio de proveedores |
+| Logística | Productos | Catálogo, precios, margen, ajuste de stock |
+| | Kardex | Historial de entradas, salidas y ajustes con saldo |
+| Finanzas | Flujo de caja | Ingresos y egresos, saldo, gastos por categoría |
+| | Cobrar y pagar | Saldos de clientes y proveedores, vencimientos, antigüedad de deuda, abonos parciales |
+| | Reportes | Ventas y utilidad por producto, categoría, cliente, pago o día; exportación a Excel |
+| Personal | Empleados | Personal, cargos, sueldos, AFP/ONP y asignación familiar |
+| | Planillas | Planilla mensual, gratificaciones y CTS; boletas de pago; registro del egreso |
+| Sistema | Usuarios y roles | Administrador, Vendedor, Almacén, Contador; aprobación de cuentas nuevas |
+| | Configuración | Datos de la empresa para los comprobantes |
+
+### Roles
+
+El **primer usuario que se registra es Administrador**. Los siguientes quedan como *Pendiente* hasta que un administrador les asigne un rol en **Usuarios y roles**. La restricción se aplica en la base de datos (políticas RLS), no solo en el menú.
+
+### OCR de facturas
+
+En **Compras → Nueva compra → Subir factura**: los PDF electrónicos se leen directamente; las fotos y PDF escaneados pasan por Tesseract.js (gratis, en el navegador). Se extraen RUC, razón social, serie-número, fecha, IGV y total, y se compara el total con los productos ingresados.
+
+### Planillas
+
+Parámetros en `src/lib/planilla.ts`: RMV S/ 1,230 (desde oct. 2026), ONP 13 %, AFP 10 % + prima 1.37 % + comisión sobre flujo, EsSalud 9 %, bonificación extraordinaria 9 %. Cálculo referencial del régimen general (no incluye renta de 5.ª categoría ni horas extra).
 
 ## 1. Ejecutarlo en tu PC (modo demo)
 
@@ -41,12 +58,12 @@ npm run dev
 ```
 
 Abre la dirección que aparece (por ejemplo http://localhost:5173).
-Usuario demo: `admin@nexoerp.pe` / `demo123`. Los datos se guardan en tu navegador.
+Usuarios demo (contraseña `demo123`): `admin@nexoerp.pe`, `ventas@nexoerp.pe`, `almacen@nexoerp.pe`, `contabilidad@nexoerp.pe`. Los datos se guardan en tu navegador.
 
 ## 2. Conectarlo a Supabase (gratis, datos en la nube)
 
 1. Crea una cuenta y un proyecto nuevo en https://supabase.com (plan Free).
-2. Ve a **SQL Editor → New query**, pega el contenido de `supabase/schema.sql` y pulsa **Run**.
+2. Ve a **SQL Editor → New query**, pega el contenido de `supabase/schema.sql` y pulsa **Run**. Luego haz lo mismo con `supabase/migracion-v2.sql`.
 3. Ve a **Project Settings → API** y copia la **Project URL** y la **anon public key**.
 4. Copia `.env.example` como `.env` y pega esos dos valores.
 5. Ve a **Authentication → Users → Add user** y crea tu usuario (o regístrate desde la pantalla de login).
@@ -80,9 +97,8 @@ supabase/schema.sql
 
 ## Siguientes pasos sugeridos
 
-- Roles y permisos por usuario (vendedor, almacén, contador)
-- Cuentas por cobrar y por pagar (ventas al crédito)
-- Cálculo de planilla completo (AFP/ONP, gratificaciones, CTS)
-- Integrar el módulo de OCR de facturas en Compras
+- Renta de 5.ª categoría y horas extra en planillas
+- Notas de crédito y devoluciones
+- Varios almacenes y transferencias entre ellos
 - Facturación electrónica SUNAT (requiere certificado digital y un OSE/PSE)
 - Operaciones de stock como funciones SQL (RPC) para mayor seguridad con muchos usuarios simultáneos

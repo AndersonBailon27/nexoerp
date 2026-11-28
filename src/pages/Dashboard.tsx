@@ -1,9 +1,10 @@
 import { Link } from "react-router-dom";
-import { AlertTriangle, ArrowDownRight, ArrowUpRight, Boxes, Receipt, ShoppingCart, Wallet } from "lucide-react";
+import { AlertTriangle, ArrowDownRight, ArrowUpRight, Boxes, HandCoins, Receipt, ShoppingCart, Wallet } from "lucide-react";
+import { saldoDe } from "../lib/ops";
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Badge, PageHeader, Spinner, StatCard } from "../components/ui";
 import { useTable } from "../lib/hooks";
-import { useAuth } from "../lib/auth";
+import { puede, useAuth } from "../lib/auth";
 import { fmtDate, fmtMoney, today } from "../lib/utils";
 
 const MESES = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"];
@@ -36,6 +37,8 @@ export default function Dashboard() {
   const comprasMes = compras.rows.filter((c) => c.estado === "REGISTRADA" && c.fecha.startsWith(mes)).reduce((a, c) => a + c.total, 0);
   const ing = finanzas.rows.filter((f) => f.tipo === "INGRESO" && f.fecha.startsWith(mes)).reduce((a, f) => a + f.monto, 0);
   const egr = finanzas.rows.filter((f) => f.tipo === "EGRESO" && f.fecha.startsWith(mes)).reduce((a, f) => a + f.monto, 0);
+  const porCobrar = ventas.rows.reduce((a, v) => a + saldoDe(v), 0);
+  const vencido = ventas.rows.filter((v) => saldoDe(v) > 0 && (v.vencimiento ?? "9999") < today()).reduce((a, v) => a + saldoDe(v), 0);
   const bajos = productos.rows.filter((p) => p.stock <= p.stock_minimo).sort((a, b) => a.stock - b.stock);
 
   const serie = Array.from({ length: 6 }, (_, i) => {
@@ -57,11 +60,14 @@ export default function Dashboard() {
   return (
     <>
       <PageHeader title={`${saludo}, ${user?.nombre}`} subtitle={`Resumen de tu negocio al ${fmtDate(today())}`}
-        actions={<><Link to="/compras" className="btn-outline"><ShoppingCart className="h-4 w-4" /> Nueva compra</Link><Link to="/ventas" className="btn-primary"><Receipt className="h-4 w-4" /> Nueva venta</Link></>} />
+        actions={<>
+          {puede(user?.rol, "/compras") && <Link to="/compras" className="btn-outline"><ShoppingCart className="h-4 w-4" /> Nueva compra</Link>}
+          {puede(user?.rol, "/ventas") && <Link to="/ventas" className="btn-primary"><Receipt className="h-4 w-4" /> Nueva venta</Link>}
+        </>} />
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard label="Ventas del mes" value={fmtMoney(sumMes(mes))} icon={<Receipt className="h-4 w-4" />} tone="green" hint={variacion(sumMes(mes), sumMes(mesAnt))} />
-        <StatCard label="Compras del mes" value={fmtMoney(comprasMes)} icon={<ShoppingCart className="h-4 w-4" />} />
+        <StatCard label="Por cobrar a clientes" value={fmtMoney(porCobrar)} icon={<HandCoins className="h-4 w-4" />} tone={vencido ? "amber" : "brand"} hint={vencido ? <Link to="/cuentas" className="font-medium text-red-600 hover:underline">{fmtMoney(vencido)} vencido</Link> : `Compras del mes: ${fmtMoney(comprasMes)}`} />
         <StatCard label="Flujo de caja del mes" value={fmtMoney(ing - egr)} icon={<Wallet className="h-4 w-4" />} tone={ing - egr >= 0 ? "green" : "red"} hint={`Ingresos ${fmtMoney(ing)} · Egresos ${fmtMoney(egr)}`} />
         <StatCard label="Alertas de stock" value={String(bajos.length)} icon={<AlertTriangle className="h-4 w-4" />} tone={bajos.length ? "amber" : "green"} hint={`${productos.rows.length} productos en catálogo`} />
       </div>

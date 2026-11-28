@@ -1,12 +1,12 @@
 import { FormEvent, useState } from "react";
 import { Building2, CheckCircle2, Lock, Mail } from "lucide-react";
-import { DEMO_USER, useAuth } from "../lib/auth";
+import { DEMO_PASSWORD, DEMO_USERS, useAuth } from "../lib/auth";
 import { isCloud } from "../lib/supabase";
 
 export default function Login() {
   const { login, register } = useAuth();
-  const [email, setEmail] = useState(isCloud ? "" : DEMO_USER.email);
-  const [password, setPassword] = useState(isCloud ? "" : DEMO_USER.password);
+  const [email, setEmail] = useState(isCloud ? "" : DEMO_USERS[0]);
+  const [password, setPassword] = useState(isCloud ? "" : DEMO_PASSWORD);
   const [mode, setMode] = useState<"login" | "register">("login");
   const [error, setError] = useState("");
   const [info, setInfo] = useState("");
@@ -17,7 +17,7 @@ export default function Login() {
     setError(""); setInfo(""); setBusy(true);
     try {
       if (mode === "login") await login(email, password);
-      else { await register(email, password); setInfo("Cuenta creada. Revisa tu correo para confirmarla y luego inicia sesión."); setMode("login"); }
+      else { await register(email, password); setInfo("Cuenta creada. Revisa tu correo para confirmarla y luego inicia sesión. Un administrador debe aprobar tu acceso."); setMode("login"); }
     } catch (err) { setError(err instanceof Error ? err.message : "Error"); }
     finally { setBusy(false); }
   };
@@ -54,7 +54,13 @@ export default function Login() {
 
           {!isCloud && (
             <div className="mt-5 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
-              <b>Modo demo:</b> usa <b>{DEMO_USER.email}</b> / <b>{DEMO_USER.password}</b>. Los datos se guardan en este navegador.
+              <b>Modo demo</b> · contraseña <b>{DEMO_PASSWORD}</b>. Prueba cada rol:
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {DEMO_USERS.map((u) => (
+                  <button type="button" key={u} onClick={() => { setEmail(u); setPassword(DEMO_PASSWORD); }}
+                    className={`rounded-md border px-2 py-0.5 ${email === u ? "border-amber-500 bg-amber-100 dark:bg-amber-500/20" : "border-amber-300 dark:border-amber-500/30"}`}>{u.split("@")[0]}</button>
+                ))}
+              </div>
             </div>
           )}
 
@@ -81,6 +87,23 @@ export default function Login() {
               </button>
             </p>
           )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function Pendiente() {
+  const { user, logout, refresh } = useAuth();
+  return (
+    <div className="flex min-h-screen items-center justify-center p-6">
+      <div className="card max-w-md p-8 text-center">
+        <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-xl bg-amber-100 text-amber-600 dark:bg-amber-500/10"><Lock className="h-6 w-6" /></div>
+        <h1 className="text-xl font-semibold">Tu cuenta está pendiente de aprobación</h1>
+        <p className="mt-2 text-sm text-slate-500">Ingresaste como <b>{user?.email}</b>. Un administrador debe asignarte un rol en <b>Usuarios</b> para que puedas usar el sistema.</p>
+        <div className="mt-6 flex justify-center gap-2">
+          <button className="btn-outline" onClick={logout}>Cerrar sesión</button>
+          <button className="btn-primary" onClick={refresh}>Ya me aprobaron</button>
         </div>
       </div>
     </div>

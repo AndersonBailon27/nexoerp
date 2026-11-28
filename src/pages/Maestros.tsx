@@ -5,6 +5,7 @@ import { Badge, Field, Modal, useUI } from "../components/ui";
 import { ajustarStock } from "../lib/ops";
 import type { Cliente, Empleado, Producto } from "../lib/types";
 import { fmtDate, fmtMoney, fmtNum } from "../lib/utils";
+import { PARAMS, SISTEMAS } from "../lib/planilla";
 
 const docValid = (d: Record<string, unknown>) => {
   const n = String(d.num_doc);
@@ -109,7 +110,7 @@ export function Productos() {
 }
 
 export function RRHH() {
-  return <CrudPage table="empleados" title="Recursos humanos" subtitle="Personal de la empresa, cargos y remuneraciones." singular="Empleado"
+  return <CrudPage table="empleados" title="Empleados" subtitle="Personal de la empresa, cargos, remuneraciones y régimen de pensiones." singular="Empleado"
     headerExtra={(rows) => {
       const act = rows.filter((e) => e.estado === "ACTIVO");
       const planilla = act.reduce((a, e) => a + e.sueldo, 0);
@@ -117,7 +118,7 @@ export function RRHH() {
         <div className="mb-4 grid gap-4 sm:grid-cols-3">
           <div className="card p-4"><p className="text-xs text-slate-500">Empleados activos</p><p className="text-lg font-semibold">{act.length}</p></div>
           <div className="card p-4"><p className="text-xs text-slate-500">Planilla mensual (sueldos)</p><p className="text-lg font-semibold">{fmtMoney(planilla)}</p></div>
-          <div className="card p-4"><p className="text-xs text-slate-500">Aporte EsSalud estimado (9 %)</p><p className="text-lg font-semibold">{fmtMoney(planilla * 0.09)}</p></div>
+          <div className="card p-4"><p className="text-xs text-slate-500">EsSalud estimado (9 %, a cargo de la empresa)</p><p className="text-lg font-semibold">{fmtMoney(act.reduce((a, e) => a + Math.max(e.sueldo, PARAMS.RMV), 0) * PARAMS.ESSALUD)}</p></div>
         </div>
       );
     }}
@@ -127,6 +128,7 @@ export function RRHH() {
       { key: "cargo", label: "Cargo" },
       { key: "area", label: "Área", render: (r: Empleado) => <Badge tone="blue">{r.area}</Badge> },
       { key: "fecha_ingreso", label: "Ingreso", render: (r: Empleado) => fmtDate(r.fecha_ingreso) },
+      { key: "sistema_pension", label: "Pensión", value: (r: Empleado) => r.sistema_pension ?? "ONP", render: (r: Empleado) => <span className="text-slate-500">{r.sistema_pension ?? "ONP"}</span> },
       { key: "sueldo", label: "Sueldo", align: "right", render: (r: Empleado) => fmtMoney(r.sueldo) },
       { key: "estado", label: "Estado", render: (r: Empleado) => <Badge tone={r.estado === "ACTIVO" ? "green" : "gray"}>{r.estado}</Badge> },
     ]}
@@ -137,8 +139,10 @@ export function RRHH() {
       { key: "area", label: "Área", type: "select", options: ["Gerencia", "Ventas", "Logística", "Finanzas", "Sistemas", "Otros"] },
       { key: "sueldo", label: "Sueldo mensual (S/)", type: "number", required: true },
       { key: "fecha_ingreso", label: "Fecha de ingreso", type: "date", required: true },
+      { key: "sistema_pension", label: "Sistema de pensiones", type: "select", options: SISTEMAS },
+      { key: "asignacion_familiar", label: "Asignación familiar (hijos)", type: "select", options: ["NO", "SI"] },
       { key: "estado", label: "Estado", type: "select", options: ["ACTIVO", "CESADO"] },
     ]}
-    defaults={{ area: "Ventas", estado: "ACTIVO", sueldo: 1130 }}
-    validate={(d, rows, id) => (!/^\d{8}$/.test(String(d.dni)) ? "El DNI debe tener 8 dígitos" : unico("dni", "DNI")(d, rows as unknown as Record<string, unknown>[], id))} />;
+    defaults={{ area: "Ventas", estado: "ACTIVO", sueldo: PARAMS.RMV, sistema_pension: "ONP", asignacion_familiar: "NO" }}
+    validate={(d, rows, id) => (!/^\d{8}$/.test(String(d.dni)) ? "El DNI debe tener 8 dígitos" : Number(d.sueldo) < PARAMS.RMV ? `El sueldo no puede ser menor a la RMV (S/ ${PARAMS.RMV})` : unico("dni", "DNI")(d, rows as unknown as Record<string, unknown>[], id))} />;
 }

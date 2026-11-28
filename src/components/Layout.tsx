@@ -1,10 +1,10 @@
 import { ReactNode, useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import {
-  BarChart3, Boxes, Building2, ClipboardList, Cloud, HardDrive, LayoutDashboard, LogOut, Menu, Moon, Receipt,
-  Settings, ShoppingCart, Sun, Truck, UserCog, Users, Wallet, X,
+  BarChart3, Boxes, Building2, Calculator, ClipboardList, Cloud, FileText, HandCoins, HardDrive, LayoutDashboard, LogOut, Menu, Moon, Receipt,
+  Settings, ShieldCheck, ShoppingCart, Sun, Truck, UserCog, Users, Wallet, X,
 } from "lucide-react";
-import { useAuth } from "../lib/auth";
+import { puede, useAuth } from "../lib/auth";
 import { isCloud } from "../lib/supabase";
 import { cn } from "../lib/utils";
 
@@ -12,6 +12,7 @@ const nav: { group: string; items: { to: string; label: string; icon: ReactNode 
   { group: "General", items: [{ to: "/", label: "Panel principal", icon: <LayoutDashboard className="h-4 w-4" /> }] },
   { group: "Comercial", items: [
     { to: "/ventas", label: "Ventas", icon: <Receipt className="h-4 w-4" /> },
+    { to: "/cotizaciones", label: "Cotizaciones", icon: <FileText className="h-4 w-4" /> },
     { to: "/clientes", label: "Clientes", icon: <Users className="h-4 w-4" /> },
   ] },
   { group: "Abastecimiento", items: [
@@ -22,10 +23,17 @@ const nav: { group: string; items: { to: string; label: string; icon: ReactNode 
     { to: "/productos", label: "Productos", icon: <Boxes className="h-4 w-4" /> },
     { to: "/kardex", label: "Kardex", icon: <ClipboardList className="h-4 w-4" /> },
   ] },
-  { group: "Administración", items: [
-    { to: "/finanzas", label: "Finanzas", icon: <Wallet className="h-4 w-4" /> },
-    { to: "/rrhh", label: "Recursos humanos", icon: <UserCog className="h-4 w-4" /> },
+  { group: "Finanzas", items: [
+    { to: "/finanzas", label: "Flujo de caja", icon: <Wallet className="h-4 w-4" /> },
+    { to: "/cuentas", label: "Cobrar y pagar", icon: <HandCoins className="h-4 w-4" /> },
     { to: "/reportes", label: "Reportes", icon: <BarChart3 className="h-4 w-4" /> },
+  ] },
+  { group: "Personal", items: [
+    { to: "/empleados", label: "Empleados", icon: <UserCog className="h-4 w-4" /> },
+    { to: "/planillas", label: "Planillas", icon: <Calculator className="h-4 w-4" /> },
+  ] },
+  { group: "Sistema", items: [
+    { to: "/usuarios", label: "Usuarios y roles", icon: <ShieldCheck className="h-4 w-4" /> },
     { to: "/configuracion", label: "Configuración", icon: <Settings className="h-4 w-4" /> },
   ] },
 ];
@@ -46,6 +54,8 @@ export function Layout() {
   const loc = useLocation();
   useEffect(() => setMobile(false), [loc.pathname]);
 
+  const permitido = puede(user?.rol, "/" + (loc.pathname.split("/")[1] ?? ""));
+
   const sidebar = (
     <div className="flex h-full flex-col">
       <div className="flex h-16 items-center gap-2.5 px-5">
@@ -56,7 +66,7 @@ export function Layout() {
         </div>
       </div>
       <nav className="flex-1 space-y-5 overflow-y-auto px-3 py-4">
-        {nav.map((g) => (
+        {nav.map((g) => ({ ...g, items: g.items.filter((i) => puede(user?.rol, i.to)) })).filter((g) => g.items.length).map((g) => (
           <div key={g.group}>
             <p className="mb-1.5 px-3 text-[11px] font-semibold uppercase tracking-wider text-slate-500">{g.group}</p>
             {g.items.map((i) => (
@@ -106,7 +116,15 @@ export function Layout() {
             <button className="btn-ghost p-2" onClick={logout} title="Cerrar sesión" aria-label="Cerrar sesión"><LogOut className="h-4 w-4" /></button>
           </div>
         </header>
-        <main className="mx-auto max-w-7xl p-4 sm:p-6 lg:p-8"><Outlet /></main>
+        <main className="mx-auto max-w-7xl p-4 sm:p-6 lg:p-8">
+          {permitido ? <Outlet /> : (
+            <div className="card p-10 text-center">
+              <ShieldCheck className="mx-auto h-10 w-10 text-slate-300" />
+              <h2 className="mt-3 text-lg font-semibold">Sin acceso a este módulo</h2>
+              <p className="mt-1 text-sm text-slate-500">Tu rol ({user?.rol}) no tiene permiso para esta sección. Pídele a un administrador que lo cambie.</p>
+            </div>
+          )}
+        </main>
       </div>
     </div>
   );

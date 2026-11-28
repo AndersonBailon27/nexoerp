@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
-import { Ban, Eye, Plus, Printer } from "lucide-react";
+import { Ban, Eye, HandCoins, Plus, Printer } from "lucide-react";
 import { DataTable } from "../components/DataTable";
 import { ItemsEditor } from "../components/ItemsEditor";
 import { Comprobante } from "../components/Comprobante";
 import { Badge, Field, Modal, PageHeader, StatCard, useUI } from "../components/ui";
 import { useTable } from "../lib/hooks";
-import { anularVenta, registrarVenta } from "../lib/ops";
+import { anularVenta, registrarVenta, saldoDe } from "../lib/ops";
+import { CobroModal } from "./Cuentas";
 import type { Item, Venta } from "../lib/types";
 import { fmtDate, fmtMoney, today } from "../lib/utils";
 import { Receipt, TrendingUp, Users } from "lucide-react";
@@ -24,6 +25,9 @@ export default function Ventas() {
   const [clienteId, setClienteId] = useState("");
   const [fecha, setFecha] = useState(today());
   const [pago, setPago] = useState("Efectivo");
+  const [condicion, setCondicion] = useState<"CONTADO" | "CREDITO">("CONTADO");
+  const [dias, setDias] = useState(30);
+  const [cobrar, setCobrar] = useState<Venta | null>(null);
   const [items, setItems] = useState<Item[]>([]);
   const [saving, setSaving] = useState(false);
 
@@ -36,7 +40,7 @@ export default function Ventas() {
   const totalMes = delMes.reduce((a, v) => a + v.total, 0);
   const lista = useMemo(() => (filtro === "TODAS" ? rows : rows.filter((v) => v.tipo_comprobante === filtro)), [rows, filtro]);
 
-  const reset = () => { setTipo("BOLETA"); setClienteId(""); setFecha(today()); setPago("Efectivo"); setItems([]); };
+  const reset = () => { setTipo("BOLETA"); setClienteId(""); setFecha(today()); setPago("Efectivo"); setItems([]); setCondicion("CONTADO"); setDias(30); };
 
   const guardar = async () => {
     if (!items.length) return toast("Agrega al menos un producto", "error");
@@ -44,11 +48,14 @@ export default function Ventas() {
     if (tipo === "FACTURA" && !cli) return toast("La factura requiere un cliente con RUC", "error");
     const total = items.reduce((a, i) => a + i.importe, 0);
     if (tipo === "BOLETA" && !cli && total > 700) return toast("Boletas mayores a S/ 700 requieren identificar al cliente", "error");
+    if (condicion === "CREDITO" && !cli) return toast("Las ventas al crédito requieren un cliente identificado", "error");
+    const venc = new Date(new Date(fecha + "T12:00:00").getTime() + dias * 86400000).toISOString().slice(0, 10);
     setSaving(true);
     try {
       const v = await registrarVenta({
         fecha, tipo_comprobante: tipo, cliente_id: cli?.id ?? null, cliente_nombre: cli?.razon_social ?? "Clientes varios",
-        cliente_doc: cli?.num_doc ?? "-", metodo_pago: pago, items,
+        cliente_doc: cli?.num_doc ?? "-", metodo_pago: condicion === "CREDITO" ? "Crédito" : pago, items,
+        condicion, vencimiento: condicion === "CREDITO" ? venc : null,
       });
       toast(`Venta ${v.numero} registrada`);
       setNueva(false); reset(); reload(); setVer(v);
@@ -83,10 +90,12 @@ export default function Ventas() {
           { key: "cliente_nombre", label: "Cliente" },
           { key: "metodo_pago", label: "Pago", className: "text-slate-500" },
           { key: "total", label: "Total", align: "right", render: (r) => <span className="font-medium">{fmtMoney(r.total)}</span> },
-          { key: "estado", label: "Estado", render: (r) => <Badge tone={r.estado === "EMITIDA" ? "green" : "red"}>{r.estado}</Badge> },
+          { key: "estado", label: "Estado", value: (r) => (r.estado === "ANULADA" ? "ANULADA" : saldoDe(r) > 0 ? "PENDIENTE" : "PAGADA"), render: (r) =>
+            r.estado === "ANULADA" ? <Badge tone="red">ANULADA</Badge> : saldoDe(r) > 0 ? <Badge tone="amber">Debe {fmtMoney(saldoDe(r))}</Badge> : <Badge tone="green">PAGADA</Badge> },
         ]}
         actions={(r) => (
           <>
+            {saldoDe(r) > 0 && <button className="btn-ghost p-1.5 text-emerald-600" title="Registrar cobro" onClick={() => setCobrar(r)}><HandCoins className="h-4 w-4" /></button>}
             <button className="btn-ghost p-1.5" title="Ver" onClick={() => setVer(r)}><Eye className="h-4 w-4" /></button>
             {r.estado === "EMITIDA" && <button className="btn-ghost p-1.5 text-red-500" title="Anular" onClick={() => anular(r)}><Ban className="h-4 w-4" /></button>}
           </>
@@ -94,7 +103,7 @@ export default function Ventas() {
 
       <Modal open={nueva} onClose={() => setNueva(false)} title="Nueva venta" size="xl"
         footer={<><button className="btn-outline" onClick={() => setNueva(false)}>Cancelar</button><button className="btn-primary" onClick={guardar} disabled={saving}>{saving ? "Registrando..." : "Emitir comprobante"}</button></>}>
-        <div className="mb-4 grid gap-4 sm:grid-cols-4">
+        <div className="mb-4 grid gap-4 sm:grid-cols-3 lg:grid-cols-6">
           <Field label="Comprobante">
             <select className="input" value={tipo} onChange={(e) => { setTipo(e.target.value as Venta["tipo_comprobante"]); setClienteId(""); }}>
               <option>BOLETA</option><option>FACTURA</option><option>NOTA DE VENTA</option>
@@ -107,14 +116,29 @@ export default function Ventas() {
             </select>
           </Field>
           <Field label="Fecha"><input className="input" type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} /></Field>
-          <Field label="Método de pago">
-            <select className="input" value={pago} onChange={(e) => setPago(e.target.value)}>
-              {["Efectivo", "Yape", "Plin", "Transferencia", "Tarjeta", "Crédito"].map((m) => <option key={m}>{m}</option>)}
+          <Field label="Condición de pago">
+            <select className="input" value={condicion} onChange={(e) => setCondicion(e.target.value as "CONTADO" | "CREDITO")}>
+              <option value="CONTADO">Contado</option><option value="CREDITO">Crédito</option>
             </select>
           </Field>
+          {condicion === "CONTADO" ? (
+            <Field label="Método de pago">
+              <select className="input" value={pago} onChange={(e) => setPago(e.target.value)}>
+                {["Efectivo", "Yape", "Plin", "Transferencia", "Tarjeta"].map((m) => <option key={m}>{m}</option>)}
+              </select>
+            </Field>
+          ) : (
+            <Field label="Plazo (días)">
+              <select className="input" value={dias} onChange={(e) => setDias(Number(e.target.value))}>
+                {[7, 15, 30, 45, 60, 90].map((d) => <option key={d} value={d}>{d} días</option>)}
+              </select>
+            </Field>
+          )}
         </div>
         <ItemsEditor productos={productos.rows} items={items} setItems={setItems} precio="precio_venta" checkStock />
       </Modal>
+
+      <CobroModal doc={cobrar} kind="venta" onClose={() => setCobrar(null)} onDone={() => { setCobrar(null); reload(); }} />
 
       <Modal open={!!ver} onClose={() => setVer(null)} title={ver ? `Comprobante ${ver.numero}` : ""} size="lg"
         footer={ver && <>

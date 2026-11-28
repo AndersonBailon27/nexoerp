@@ -36,7 +36,12 @@ export interface Venta extends Base {
   igv: number;
   total: number;
   estado: "EMITIDA" | "ANULADA";
+  condicion?: Condicion;
+  vencimiento?: string | null;
+  pagado?: number;
+  cotizacion_numero?: string | null;
 }
+export type Condicion = "CONTADO" | "CREDITO";
 
 export interface Compra extends Base {
   numero: string;
@@ -49,6 +54,9 @@ export interface Compra extends Base {
   igv: number;
   total: number;
   estado: "REGISTRADA" | "ANULADA";
+  condicion?: Condicion;
+  vencimiento?: string | null;
+  pagado?: number;
 }
 
 export interface Kardex extends Base {
@@ -78,6 +86,74 @@ export interface Empleado extends Base {
   sueldo: number;
   fecha_ingreso: string;
   estado: "ACTIVO" | "CESADO";
+  sistema_pension?: SistemaPension;
+  asignacion_familiar?: "SI" | "NO";
+}
+export type SistemaPension = "ONP" | "AFP Habitat" | "AFP Integra" | "AFP Prima" | "AFP Profuturo";
+
+export interface Pago extends Base {
+  fecha: string;
+  tipo: "COBRO" | "PAGO";
+  documento_id: string;
+  documento_numero: string;
+  tercero: string;
+  monto: number;
+  metodo: string;
+}
+
+export interface Cotizacion extends Base {
+  numero: string;
+  fecha: string;
+  validez: string;
+  cliente_id: string | null;
+  cliente_nombre: string;
+  cliente_doc: string;
+  items: Item[];
+  subtotal: number;
+  igv: number;
+  total: number;
+  estado: "PENDIENTE" | "ACEPTADA" | "RECHAZADA" | "FACTURADA";
+  observaciones: string;
+  venta_numero?: string | null;
+}
+
+export interface LineaPlanilla {
+  empleado_id: string;
+  dni: string;
+  nombres: string;
+  cargo: string;
+  sistema_pension: SistemaPension;
+  dias: number;
+  meses: number;
+  basico: number;
+  asignacion: number;
+  bonificacion: number;
+  bruto: number;
+  aporte: number;
+  prima: number;
+  comision: number;
+  descuentos: number;
+  neto: number;
+  essalud: number;
+}
+
+export interface Planilla extends Base {
+  periodo: string;
+  tipo: "MENSUAL" | "GRATIFICACION" | "CTS";
+  detalle: LineaPlanilla[];
+  total_bruto: number;
+  total_descuentos: number;
+  total_neto: number;
+  total_essalud: number;
+  estado: "CALCULADA" | "PAGADA";
+}
+
+export type Rol = "Administrador" | "Vendedor" | "Almacén" | "Contador" | "Pendiente";
+export interface Perfil extends Base {
+  email: string;
+  nombre: string;
+  rol: Rol;
+  activo: boolean;
 }
 
 export interface Empresa extends Base {
@@ -98,5 +174,9 @@ export interface Tables {
   finanzas: MovFinanza;
   empleados: Empleado;
   empresa: Empresa;
+  pagos: Pago;
+  cotizaciones: Cotizacion;
+  planillas: Planilla;
+  perfiles: Perfil;
 }
 export type TableName = keyof Tables;

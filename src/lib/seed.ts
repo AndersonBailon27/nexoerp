@@ -1,4 +1,5 @@
-import type { Cliente, Compra, Empleado, Empresa, Item, Kardex, MovFinanza, Producto, Proveedor, Venta } from "./types";
+import type { Cliente, Compra, Cotizacion, Empleado, Empresa, Item, Kardex, MovFinanza, Pago, Perfil, Planilla, Producto, Proveedor, Venta } from "./types";
+import { calcular, totales } from "./planilla";
 import { desglose, round2 } from "./utils";
 
 // Datos de ejemplo para el modo demo (una distribuidora de abarrotes ficticia).
@@ -66,7 +67,22 @@ export function buildSeed() {
     precio_compra: pc, precio_venta: Math.round(pv * 1.1 * 10) / 10, stock: 0, stock_minimo: min, created_at: iso(now),
   }));
 
+  const empleados: Empleado[] = [
+    ["45879632", "Luis Alberto Ramos Vega", "Gerente General", "Gerencia", 2800, "2022-03-01"],
+    ["70123456", "Ana Lucía Torres Medina", "Contadora", "Finanzas", 2000, "2023-01-16"],
+    ["46987123", "Jorge Quispe Mamani", "Jefe de Almacén", "Logística", 1600, "2022-08-01"],
+    ["72345689", "Diana Flores Castro", "Vendedora", "Ventas", 1350, "2024-02-05"],
+    ["74561238", "Kevin Salazar Ruiz", "Repartidor", "Logística", 1250, "2025-06-10"],
+  ].map(([dni, nombres, cargo, area, sueldo, fecha_ingreso], i) => ({
+    id: id("emp"), dni: String(dni), nombres: String(nombres), cargo: String(cargo), area: String(area), sueldo: Number(sueldo),
+    fecha_ingreso: String(fecha_ingreso), estado: "ACTIVO" as const, created_at: iso(now),
+    sistema_pension: (["AFP Integra", "ONP", "AFP Prima", "AFP Habitat", "ONP"] as const)[i],
+    asignacion_familiar: (["SI", "SI", "NO", "SI", "NO"] as const)[i],
+  }));
+
   const kardex: Kardex[] = [];
+  const pagos: Pago[] = [];
+  const planillas: Planilla[] = [];
   const finanzas: MovFinanza[] = [];
   const compras: Compra[] = [];
   const ventas: Venta[] = [];
@@ -93,7 +109,7 @@ export function buildSeed() {
     // compra inicial grande
     evs.push({ d: new Date(base.getFullYear(), base.getMonth(), 1, 9), kind: "compra" });
     evs.push({ d: new Date(base.getFullYear(), base.getMonth(), Math.min(15, days), 9), kind: "compra" });
-    const nv = Math.round((125 + Math.floor(rnd() * 20) + (5 - m) * 4) * (days / 30));
+    const nv = Math.round((265 + Math.floor(rnd() * 30) + (5 - m) * 6) * (days / 30));
     for (let i = 0; i < nv; i++) evs.push({ d: new Date(base.getFullYear(), base.getMonth(), 1 + Math.floor(rnd() * days), 10 + Math.floor(rnd() * 8)), kind: "venta" });
     evs.push({ d: new Date(base.getFullYear(), base.getMonth(), Math.min(5, days), 8), kind: "gasto" });
   }
@@ -104,7 +120,7 @@ export function buildSeed() {
     if (ev.kind === "compra") {
       // Reposición: lleva cada producto a un nivel objetivo según su rotación
       const items = productos.map((p) => {
-        const objetivo = 160 + Math.floor(rnd() * 60);
+        const objetivo = 340 + Math.floor(rnd() * 80);
         const cantidad = Math.max(0, objetivo - p.stock);
         return { producto_id: p.id, codigo: p.codigo, nombre: p.nombre, cantidad, precio: p.precio_compra, importe: round2(cantidad * p.precio_compra) };
       }).filter((i) => i.cantidad >= 20);
@@ -112,13 +128,24 @@ export function buildSeed() {
       const prov = pick(proveedores);
       const tot = desglose(items.reduce((a, i) => a + i.importe, 0));
       const numero = "OC-" + String(++nc).padStart(6, "0");
-      compras.push({ id: id("cmp"), numero, fecha: ymd(ev.d), proveedor_id: prov.id, proveedor_nombre: prov.razon_social, documento: "F001-" + (1000 + nc), items, ...tot, estado: "REGISTRADA", created_at: iso(ev.d) });
+      const credito = ev.d.getDate() >= 10; // la compra de quincena se paga a 30 días
+      const venc = new Date(ev.d.getTime() + 30 * 86400000);
+      let pagado = credito ? 0 : tot.total;
+      if (credito && venc < now) {
+        pagado = tot.total;
+        pagos.push({ id: id("pag"), fecha: ymd(venc), tipo: "PAGO", documento_id: "", documento_numero: numero, tercero: prov.razon_social, monto: tot.total, metodo: "Transferencia", created_at: iso(venc) });
+        finanzas.push({ id: id("fin"), fecha: ymd(venc), tipo: "EGRESO", categoria: "Pago a proveedores", descripcion: `Pago de ${numero} · ${prov.razon_social}`, monto: tot.total, referencia: numero, created_at: iso(venc) });
+      }
+      const cid = id("cmp");
+      if (pagos.length && pagos[pagos.length - 1].documento_numero === numero) pagos[pagos.length - 1].documento_id = cid;
+      compras.push({ id: cid, numero, fecha: ymd(ev.d), proveedor_id: prov.id, proveedor_nombre: prov.razon_social, documento: "F001-" + (1000 + nc), items, ...tot, estado: "REGISTRADA", created_at: iso(ev.d),
+        condicion: credito ? "CREDITO" : "CONTADO", vencimiento: credito ? ymd(venc) : null, pagado });
       for (const it of items) {
         const p = productos.find((x) => x.id === it.producto_id)!;
         p.stock += it.cantidad;
         kardex.push({ id: id("kdx"), fecha: iso(ev.d), producto_id: p.id, producto_nombre: p.nombre, tipo: "ENTRADA", cantidad: it.cantidad, stock_resultante: p.stock, referencia: numero, created_at: iso(ev.d) });
       }
-      finanzas.push({ id: id("fin"), fecha: ymd(ev.d), tipo: "EGRESO", categoria: "Compras", descripcion: "Compra a " + prov.razon_social, monto: tot.total, referencia: numero, created_at: iso(ev.d) });
+      if (!credito) finanzas.push({ id: id("fin"), fecha: ymd(ev.d), tipo: "EGRESO", categoria: "Compras", descripcion: "Compra a " + prov.razon_social, monto: tot.total, referencia: numero, created_at: iso(ev.d) });
     } else if (ev.kind === "venta") {
       const cli = rnd() > 0.2 ? pick(clientes) : null;
       const factura = cli?.tipo_doc === "RUC";
@@ -129,21 +156,44 @@ export function buildSeed() {
       if (!items.length) continue;
       const tot = desglose(items.reduce((a, i) => a + i.importe, 0));
       const numero = factura ? "F001-" + String(++nf).padStart(6, "0") : "B001-" + String(++nb).padStart(6, "0");
+      const credito = factura && rnd() < 0.3;
+      const venc = new Date(ev.d.getTime() + 30 * 86400000);
+      const vid = id("ven");
+      let pagado = credito ? 0 : tot.total;
+      if (credito) {
+        const pagoFecha = new Date(venc.getTime() - Math.floor(rnd() * 8) * 86400000);
+        const r = rnd();
+        if (pagoFecha < now && r < 0.85) pagado = tot.total;
+        else if (r < 0.95 && ev.d.getTime() + 10 * 86400000 < now.getTime()) pagado = round2(tot.total / 2);
+        if (pagado > 0) {
+          const f = pagoFecha < now ? pagoFecha : new Date(ev.d.getTime() + 10 * 86400000);
+          pagos.push({ id: id("pag"), fecha: ymd(f), tipo: "COBRO", documento_id: vid, documento_numero: numero, tercero: cli!.razon_social, monto: pagado, metodo: "Transferencia", created_at: iso(f) });
+          finanzas.push({ id: id("fin"), fecha: ymd(f), tipo: "INGRESO", categoria: "Cobranzas", descripcion: `Cobro de ${numero} · ${cli!.razon_social}`, monto: pagado, referencia: numero, created_at: iso(f) });
+        }
+      }
       ventas.push({
-        id: id("ven"), numero, fecha: ymd(ev.d), tipo_comprobante: factura ? "FACTURA" : "BOLETA",
+        id: vid, numero, fecha: ymd(ev.d), tipo_comprobante: factura ? "FACTURA" : "BOLETA",
         cliente_id: cli?.id ?? null, cliente_nombre: cli?.razon_social ?? "Clientes varios", cliente_doc: cli?.num_doc ?? "-",
-        metodo_pago: pick(["Efectivo", "Yape", "Plin", "Transferencia", "Tarjeta"]), items, ...tot, estado: "EMITIDA", created_at: iso(ev.d),
+        metodo_pago: credito ? "Crédito" : pick(["Efectivo", "Yape", "Plin", "Transferencia", "Tarjeta"]), items, ...tot, estado: "EMITIDA", created_at: iso(ev.d),
+        condicion: credito ? "CREDITO" : "CONTADO", vencimiento: credito ? ymd(venc) : null, pagado,
       });
       for (const it of items) {
         const p = productos.find((x) => x.id === it.producto_id)!;
         p.stock -= it.cantidad;
         kardex.push({ id: id("kdx"), fecha: iso(ev.d), producto_id: p.id, producto_nombre: p.nombre, tipo: "SALIDA", cantidad: it.cantidad, stock_resultante: p.stock, referencia: numero, created_at: iso(ev.d) });
       }
-      finanzas.push({ id: id("fin"), fecha: ymd(ev.d), tipo: "INGRESO", categoria: "Ventas", descripcion: "Venta " + numero, monto: tot.total, referencia: numero, created_at: iso(ev.d) });
+      if (!credito) finanzas.push({ id: id("fin"), fecha: ymd(ev.d), tipo: "INGRESO", categoria: "Ventas", descripcion: "Venta " + numero, monto: tot.total, referencia: numero, created_at: iso(ev.d) });
     } else {
-      for (const [categoria, descripcion, monto] of [["Alquiler", "Alquiler de almacén", 1800], ["Servicios", "Luz, agua e internet", 380 + Math.round(rnd() * 90)], ["Planilla", "Pago de planilla", 4200]] as const) {
+      for (const [categoria, descripcion, monto] of [["Alquiler", "Alquiler de almacén", 1800], ["Servicios", "Luz, agua e internet", 380 + Math.round(rnd() * 90)]] as const) {
         finanzas.push({ id: id("fin"), fecha: ymd(ev.d), tipo: "EGRESO", categoria, descripcion, monto, created_at: iso(ev.d) });
       }
+      // Planilla del mes anterior, calculada con el módulo de planillas y pagada los primeros días
+      const prev = new Date(ev.d.getFullYear(), ev.d.getMonth() - 1, 15);
+      const periodo = ymd(prev).slice(0, 7);
+      const detalle = calcular(empleados, periodo, "MENSUAL");
+      const t = totales(detalle);
+      planillas.push({ id: id("pla"), periodo, tipo: "MENSUAL", detalle, ...t, estado: "PAGADA", created_at: iso(ev.d) });
+      finanzas.push({ id: id("fin"), fecha: ymd(ev.d), tipo: "EGRESO", categoria: "Planilla", descripcion: `Planilla · ${prev.toLocaleDateString("es-PE", { month: "long", year: "numeric" })}`, monto: round2(t.total_bruto + t.total_essalud), referencia: `PLA-${periodo}-MENSUAL`, created_at: iso(ev.d) });
     }
   }
   // Algunos productos con stock bajo para que el panel muestre alertas
@@ -155,20 +205,33 @@ export function buildSeed() {
     }
   }
 
-  const empleados: Empleado[] = [
-    ["45879632", "Luis Alberto Ramos Vega", "Gerente General", "Gerencia", 4500, "2022-03-01"],
-    ["70123456", "Ana Lucía Torres Medina", "Contadora", "Finanzas", 3200, "2023-01-16"],
-    ["46987123", "Jorge Quispe Mamani", "Jefe de Almacén", "Logística", 2400, "2022-08-01"],
-    ["72345689", "Diana Flores Castro", "Vendedora", "Ventas", 1500, "2024-02-05"],
-    ["74561238", "Kevin Salazar Ruiz", "Repartidor", "Logística", 1300, "2025-06-10"],
-  ].map(([dni, nombres, cargo, area, sueldo, fecha_ingreso]) => ({
-    id: id("emp"), dni: String(dni), nombres: String(nombres), cargo: String(cargo), area: String(area), sueldo: Number(sueldo),
-    fecha_ingreso: String(fecha_ingreso), estado: "ACTIVO" as const, created_at: iso(now),
-  }));
+
+  // Cotizaciones de ejemplo
+  const cotizaciones: Cotizacion[] = [];
+  const estados: Cotizacion["estado"][] = ["PENDIENTE", "PENDIENTE", "ACEPTADA", "RECHAZADA", "FACTURADA", "PENDIENTE"];
+  estados.forEach((estado, i) => {
+    const cli = clientes.filter((c) => c.tipo_doc === "RUC")[i % 5];
+    const d = new Date(now.getTime() - (i * 4 + 1) * 86400000);
+    const items = mkItems("precio_venta", 20, 3 + (i % 3))
+      .filter((it) => productos.find((p) => p.id === it.producto_id)!.stock > 60)
+      .map((it) => ({ ...it, cantidad: it.cantidad + 10, importe: round2((it.cantidad + 10) * it.precio) }));
+    const tot = desglose(items.reduce((a, it) => a + it.importe, 0));
+    cotizaciones.push({
+      id: id("cot"), numero: "COT-" + String(estados.length - i).padStart(6, "0"), fecha: ymd(d), validez: ymd(new Date(d.getTime() + 15 * 86400000)),
+      cliente_id: cli.id, cliente_nombre: cli.razon_social, cliente_doc: cli.num_doc, items, ...tot, estado,
+      observaciones: "Precios incluyen IGV. Entrega en 48 horas en Lima Metropolitana.", venta_numero: estado === "FACTURADA" ? "F001-" + String(Math.max(1, nf - 3)).padStart(6, "0") : null, created_at: iso(d),
+    });
+  });
+
+  const perfiles: Perfil[] = [
+    ["admin@nexoerp.pe", "Administrador", "Administrador"], ["ventas@nexoerp.pe", "Diana Flores", "Vendedor"],
+    ["almacen@nexoerp.pe", "Jorge Quispe", "Almacén"], ["contabilidad@nexoerp.pe", "Ana Lucía Torres", "Contador"], ["nuevo.usuario@gmail.com", "nuevo.usuario", "Pendiente"],
+  ].map(([email, nombre, rol]) => ({ id: id("usr"), email, nombre, rol: rol as Perfil["rol"], activo: true, created_at: iso(now) }));
 
   const byDesc = <T extends { created_at?: string }>(a: T[]) => [...a].sort((x, y) => (y.created_at ?? "").localeCompare(x.created_at ?? ""));
   return {
     empresa, clientes, proveedores, productos, empleados,
     ventas: byDesc(ventas), compras: byDesc(compras), kardex: byDesc(kardex), finanzas: byDesc(finanzas),
+    pagos: byDesc(pagos), planillas: byDesc(planillas), cotizaciones: byDesc(cotizaciones), perfiles,
   };
 }
