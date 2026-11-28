@@ -1,0 +1,113 @@
+import { ReactNode, useEffect, useState } from "react";
+import { NavLink, Outlet, useLocation } from "react-router-dom";
+import {
+  BarChart3, Boxes, Building2, ClipboardList, Cloud, HardDrive, LayoutDashboard, LogOut, Menu, Moon, Receipt,
+  Settings, ShoppingCart, Sun, Truck, UserCog, Users, Wallet, X,
+} from "lucide-react";
+import { useAuth } from "../lib/auth";
+import { isCloud } from "../lib/supabase";
+import { cn } from "../lib/utils";
+
+const nav: { group: string; items: { to: string; label: string; icon: ReactNode }[] }[] = [
+  { group: "General", items: [{ to: "/", label: "Panel principal", icon: <LayoutDashboard className="h-4 w-4" /> }] },
+  { group: "Comercial", items: [
+    { to: "/ventas", label: "Ventas", icon: <Receipt className="h-4 w-4" /> },
+    { to: "/clientes", label: "Clientes", icon: <Users className="h-4 w-4" /> },
+  ] },
+  { group: "Abastecimiento", items: [
+    { to: "/compras", label: "Compras", icon: <ShoppingCart className="h-4 w-4" /> },
+    { to: "/proveedores", label: "Proveedores", icon: <Truck className="h-4 w-4" /> },
+  ] },
+  { group: "Logística", items: [
+    { to: "/productos", label: "Productos", icon: <Boxes className="h-4 w-4" /> },
+    { to: "/kardex", label: "Kardex", icon: <ClipboardList className="h-4 w-4" /> },
+  ] },
+  { group: "Administración", items: [
+    { to: "/finanzas", label: "Finanzas", icon: <Wallet className="h-4 w-4" /> },
+    { to: "/rrhh", label: "Recursos humanos", icon: <UserCog className="h-4 w-4" /> },
+    { to: "/reportes", label: "Reportes", icon: <BarChart3 className="h-4 w-4" /> },
+    { to: "/configuracion", label: "Configuración", icon: <Settings className="h-4 w-4" /> },
+  ] },
+];
+
+function useDark() {
+  const [dark, setDark] = useState(() => { try { return localStorage.getItem("nexoerp:dark") === "1"; } catch { return false; } });
+  useEffect(() => {
+    document.documentElement.classList.toggle("dark", dark);
+    try { localStorage.setItem("nexoerp:dark", dark ? "1" : "0"); } catch { /* */ }
+  }, [dark]);
+  return [dark, setDark] as const;
+}
+
+export function Layout() {
+  const { user, logout } = useAuth();
+  const [dark, setDark] = useDark();
+  const [mobile, setMobile] = useState(false);
+  const loc = useLocation();
+  useEffect(() => setMobile(false), [loc.pathname]);
+
+  const sidebar = (
+    <div className="flex h-full flex-col">
+      <div className="flex h-16 items-center gap-2.5 px-5">
+        <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-brand-600 text-white"><Building2 className="h-4 w-4" /></div>
+        <div>
+          <p className="text-sm font-semibold leading-tight text-white">NexoERP</p>
+          <p className="text-[11px] leading-tight text-slate-400">Gestión empresarial</p>
+        </div>
+      </div>
+      <nav className="flex-1 space-y-5 overflow-y-auto px-3 py-4">
+        {nav.map((g) => (
+          <div key={g.group}>
+            <p className="mb-1.5 px-3 text-[11px] font-semibold uppercase tracking-wider text-slate-500">{g.group}</p>
+            {g.items.map((i) => (
+              <NavLink key={i.to} to={i.to} end={i.to === "/"}
+                className={({ isActive }) => cn("flex items-center gap-3 rounded-lg px-3 py-2 text-sm transition",
+                  isActive ? "bg-brand-600 text-white shadow-sm" : "text-slate-300 hover:bg-white/5 hover:text-white")}>
+                {i.icon}{i.label}
+              </NavLink>
+            ))}
+          </div>
+        ))}
+      </nav>
+      <div className="border-t border-white/10 p-3">
+        <div className={cn("flex items-center gap-2 rounded-lg px-3 py-2 text-xs", isCloud ? "bg-emerald-500/10 text-emerald-300" : "bg-amber-500/10 text-amber-300")}>
+          {isCloud ? <Cloud className="h-3.5 w-3.5" /> : <HardDrive className="h-3.5 w-3.5" />}
+          {isCloud ? "Conectado a Supabase" : "Modo demo (datos locales)"}
+        </div>
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="min-h-screen">
+      <aside className="no-print fixed inset-y-0 left-0 z-30 hidden w-64 bg-slate-900 lg:block dark:bg-slate-900 dark:border-r dark:border-slate-800">{sidebar}</aside>
+      {mobile && (
+        <div className="no-print fixed inset-0 z-40 lg:hidden">
+          <div className="absolute inset-0 bg-slate-900/60" onClick={() => setMobile(false)} />
+          <aside className="absolute inset-y-0 left-0 w-64 bg-slate-900">
+            <button className="absolute right-3 top-4 text-slate-400" onClick={() => setMobile(false)} aria-label="Cerrar menú"><X className="h-5 w-5" /></button>
+            {sidebar}
+          </aside>
+        </div>
+      )}
+      <div className="lg:pl-64">
+        <header className="no-print sticky top-0 z-20 flex h-16 items-center gap-3 border-b border-slate-200 bg-white/80 px-4 backdrop-blur sm:px-6 dark:border-slate-800 dark:bg-slate-950/80">
+          <button className="btn-ghost p-2 lg:hidden" onClick={() => setMobile(true)} aria-label="Abrir menú"><Menu className="h-5 w-5" /></button>
+          <div className="flex-1" />
+          <button className="btn-ghost p-2" onClick={() => setDark(!dark)} title="Cambiar tema" aria-label="Cambiar tema">{dark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}</button>
+          <div className="flex items-center gap-3 border-l border-slate-200 pl-3 dark:border-slate-800">
+            <div className="flex h-8 w-8 items-center justify-center rounded-full bg-brand-100 text-sm font-semibold text-brand-700 dark:bg-brand-500/20 dark:text-brand-200">
+              {user?.nombre.charAt(0)}
+            </div>
+            <div className="hidden text-right sm:block">
+              <p className="text-sm font-medium leading-tight">{user?.nombre}</p>
+              <p className="text-xs leading-tight text-slate-500">{user?.rol}</p>
+            </div>
+            <button className="btn-ghost p-2" onClick={logout} title="Cerrar sesión" aria-label="Cerrar sesión"><LogOut className="h-4 w-4" /></button>
+          </div>
+        </header>
+        <main className="mx-auto max-w-7xl p-4 sm:p-6 lg:p-8"><Outlet /></main>
+      </div>
+    </div>
+  );
+}

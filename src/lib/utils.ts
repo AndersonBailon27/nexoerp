@@ -1,0 +1,43 @@
+export const IGV = 0.18;
+
+const money = new Intl.NumberFormat("es-PE", { style: "currency", currency: "PEN", minimumFractionDigits: 2 });
+export const fmtMoney = (n: number) => money.format(Number(n) || 0);
+export const fmtNum = (n: number) => new Intl.NumberFormat("es-PE").format(Number(n) || 0);
+export const fmtDate = (d: string) =>
+  d ? new Date(d.length === 10 ? d + "T12:00:00" : d).toLocaleDateString("es-PE", { day: "2-digit", month: "short", year: "numeric" }) : "";
+export const today = () => {
+  const d = new Date();
+  return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+};
+export const round2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
+
+export const uid = () =>
+  typeof crypto !== "undefined" && "randomUUID" in crypto
+    ? crypto.randomUUID()
+    : "id-" + Math.random().toString(36).slice(2) + Date.now().toString(36);
+
+/** Los precios incluyen IGV (como es habitual en Perú). Devuelve el desglose. */
+export function desglose(totalConIgv: number) {
+  const total = round2(totalConIgv);
+  const subtotal = round2(total / (1 + IGV));
+  return { subtotal, igv: round2(total - subtotal), total };
+}
+
+export function cn(...c: (string | false | null | undefined)[]) {
+  return c.filter(Boolean).join(" ");
+}
+
+/** Exporta filas a CSV (se abre en Excel). */
+export function exportCSV(filename: string, rows: Record<string, unknown>[], columns: { key: string; label: string }[]) {
+  const esc = (v: unknown) => {
+    const s = v == null ? "" : String(v);
+    return /[";\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  const csv = [columns.map((c) => esc(c.label)).join(";"), ...rows.map((r) => columns.map((c) => esc(r[c.key])).join(";"))].join("\n");
+  const blob = new Blob(["﻿" + csv], { type: "text/csv;charset=utf-8" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = filename + ".csv";
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}

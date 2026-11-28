@@ -1,0 +1,144 @@
+import { useState } from "react";
+import { AlertTriangle, PackageSearch, SlidersHorizontal } from "lucide-react";
+import { CrudPage } from "../components/CrudPage";
+import { Badge, Field, Modal, useUI } from "../components/ui";
+import { ajustarStock } from "../lib/ops";
+import type { Cliente, Empleado, Producto } from "../lib/types";
+import { fmtDate, fmtMoney, fmtNum } from "../lib/utils";
+
+const docValid = (d: Record<string, unknown>) => {
+  const n = String(d.num_doc);
+  if (d.tipo_doc === "DNI" && !/^\d{8}$/.test(n)) return "El DNI debe tener 8 dígitos";
+  if (d.tipo_doc === "RUC" && !/^(10|15|17|20)\d{9}$/.test(n)) return "El RUC debe tener 11 dígitos y empezar con 10, 15, 17 o 20";
+  return null;
+};
+const unico = (key: string, label: string) => (d: Record<string, unknown>, rows: Record<string, unknown>[], id?: string) =>
+  rows.some((r) => r.id !== id && String(r[key]) === String(d[key])) ? `Ya existe un registro con ese ${label}` : null;
+
+const personaFields = [
+  { key: "tipo_doc", label: "Tipo de documento", type: "select" as const, options: ["RUC", "DNI", "CE"], required: true },
+  { key: "num_doc", label: "N.° de documento", required: true },
+  { key: "razon_social", label: "Razón social / Nombre", required: true, span: 2 as const },
+  { key: "email", label: "Correo", type: "email" as const },
+  { key: "telefono", label: "Teléfono" },
+  { key: "direccion", label: "Dirección", span: 2 as const },
+];
+const personaCols = [
+  { key: "razon_social", label: "Razón social / Nombre", className: "font-medium" },
+  { key: "num_doc", label: "Documento", render: (r: Cliente) => <span><Badge>{r.tipo_doc}</Badge> <span className="ml-1 tabular-nums">{r.num_doc}</span></span> },
+  { key: "telefono", label: "Teléfono" },
+  { key: "email", label: "Correo", className: "text-slate-500" },
+];
+
+export function Clientes() {
+  return <CrudPage table="clientes" title="Clientes" subtitle="Directorio de clientes para tus comprobantes de venta." singular="Cliente"
+    columns={personaCols} fields={personaFields} defaults={{ tipo_doc: "RUC" }}
+    validate={(d, rows, id) => docValid(d) ?? unico("num_doc", "documento")(d, rows as unknown as Record<string, unknown>[], id)} />;
+}
+
+export function Proveedores() {
+  return <CrudPage table="proveedores" title="Proveedores" subtitle="Empresas a las que les compras mercadería." singular="Proveedor"
+    columns={personaCols} fields={personaFields} defaults={{ tipo_doc: "RUC" }}
+    validate={(d, rows, id) => docValid(d) ?? unico("num_doc", "documento")(d, rows as unknown as Record<string, unknown>[], id)} />;
+}
+
+function AjusteStock({ p, onDone }: { p: Producto; onDone: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [stock, setStock] = useState(p.stock);
+  const [motivo, setMotivo] = useState("Inventario físico");
+  const { toast } = useUI();
+  const save = async () => {
+    try { await ajustarStock(p, Number(stock), motivo); toast("Stock ajustado"); setOpen(false); onDone(); }
+    catch (e) { toast(e instanceof Error ? e.message : "Error", "error"); }
+  };
+  return (
+    <>
+      <button className="btn-ghost p-1.5" title="Ajustar stock" onClick={() => { setStock(p.stock); setOpen(true); }}><SlidersHorizontal className="h-4 w-4" /></button>
+      <Modal open={open} onClose={() => setOpen(false)} title={`Ajustar stock · ${p.nombre}`}
+        footer={<><button className="btn-outline" onClick={() => setOpen(false)}>Cancelar</button><button className="btn-primary" onClick={save}>Guardar ajuste</button></>}>
+        <div className="space-y-4">
+          <p className="text-sm text-slate-500">Stock actual: <b className="text-slate-800 dark:text-slate-100">{p.stock} {p.unidad}</b></p>
+          <Field label="Nuevo stock"><input className="input" type="number" min={0} value={stock} onChange={(e) => setStock(Number(e.target.value))} /></Field>
+          <Field label="Motivo"><input className="input" value={motivo} onChange={(e) => setMotivo(e.target.value)} /></Field>
+          <p className="text-xs text-slate-500">El ajuste quedará registrado en el kardex.</p>
+        </div>
+      </Modal>
+    </>
+  );
+}
+
+export function Productos() {
+  return <CrudPage table="productos" title="Productos e inventario" subtitle="Catálogo, precios y stock disponible." singular="Producto"
+    headerExtra={(rows) => {
+      const bajos = rows.filter((p) => p.stock <= p.stock_minimo);
+      const valor = rows.reduce((a, p) => a + p.stock * p.precio_compra, 0);
+      return (
+        <div className="mb-4 grid gap-4 sm:grid-cols-3">
+          <div className="card flex items-center gap-3 p-4"><PackageSearch className="h-5 w-5 text-brand-600" /><div><p className="text-xs text-slate-500">Productos</p><p className="font-semibold">{rows.length}</p></div></div>
+          <div className="card flex items-center gap-3 p-4"><span className="text-lg font-semibold text-emerald-600">S/</span><div><p className="text-xs text-slate-500">Valor del inventario (costo)</p><p className="font-semibold">{fmtMoney(valor)}</p></div></div>
+          <div className="card flex items-center gap-3 p-4"><AlertTriangle className="h-5 w-5 text-amber-500" /><div><p className="text-xs text-slate-500">Con stock bajo</p><p className="font-semibold">{bajos.length}</p></div></div>
+        </div>
+      );
+    }}
+    columns={[
+      { key: "codigo", label: "Código", className: "tabular-nums text-slate-500" },
+      { key: "nombre", label: "Producto", className: "font-medium" },
+      { key: "categoria", label: "Categoría", render: (r: Producto) => <Badge>{r.categoria}</Badge> },
+      { key: "precio_compra", label: "P. compra", align: "right", render: (r: Producto) => fmtMoney(r.precio_compra) },
+      { key: "precio_venta", label: "P. venta", align: "right", render: (r: Producto) => fmtMoney(r.precio_venta) },
+      { key: "margen", label: "Margen", align: "right", value: (r: Producto) => r.precio_venta ? Math.round(((r.precio_venta - r.precio_compra) / r.precio_venta) * 100) : 0, render: (r: Producto) => `${r.precio_venta ? Math.round(((r.precio_venta - r.precio_compra) / r.precio_venta) * 100) : 0}%` },
+      { key: "stock", label: "Stock", align: "right", render: (r: Producto) => (
+        <span className="inline-flex items-center gap-2">
+          {r.stock <= 0 ? <Badge tone="red">Agotado</Badge> : r.stock <= r.stock_minimo ? <Badge tone="amber">Bajo</Badge> : null}
+          <span className="font-medium tabular-nums">{fmtNum(r.stock)}</span><span className="text-xs text-slate-400">{r.unidad}</span>
+        </span>) },
+    ]}
+    fields={[
+      { key: "codigo", label: "Código", required: true },
+      { key: "nombre", label: "Nombre", required: true },
+      { key: "categoria", label: "Categoría", type: "select", options: ["Abarrotes", "Lácteos", "Conservas", "Menestras", "Limpieza", "Bebidas", "Otros"] },
+      { key: "unidad", label: "Unidad", type: "select", options: ["UND", "BOL", "BOT", "PAQ", "LAT", "CAJ", "KG", "LT"] },
+      { key: "precio_compra", label: "Precio de compra (inc. IGV)", type: "number", required: true },
+      { key: "precio_venta", label: "Precio de venta (inc. IGV)", type: "number", required: true },
+      { key: "stock_minimo", label: "Stock mínimo", type: "number", step: "1" },
+      { key: "stock", label: "Stock inicial", type: "number", step: "1" },
+    ]}
+    defaults={{ categoria: "Abarrotes", unidad: "UND", stock: 0, stock_minimo: 5, precio_compra: 0, precio_venta: 0 }}
+    validate={(d, rows, id) => (Number(d.precio_venta) < Number(d.precio_compra) ? "El precio de venta es menor que el de compra" : unico("codigo", "código")(d, rows as unknown as Record<string, unknown>[], id))}
+    extraActions={(r, reload) => <AjusteStock p={r} onDone={reload} />} />;
+}
+
+export function RRHH() {
+  return <CrudPage table="empleados" title="Recursos humanos" subtitle="Personal de la empresa, cargos y remuneraciones." singular="Empleado"
+    headerExtra={(rows) => {
+      const act = rows.filter((e) => e.estado === "ACTIVO");
+      const planilla = act.reduce((a, e) => a + e.sueldo, 0);
+      return (
+        <div className="mb-4 grid gap-4 sm:grid-cols-3">
+          <div className="card p-4"><p className="text-xs text-slate-500">Empleados activos</p><p className="text-lg font-semibold">{act.length}</p></div>
+          <div className="card p-4"><p className="text-xs text-slate-500">Planilla mensual (sueldos)</p><p className="text-lg font-semibold">{fmtMoney(planilla)}</p></div>
+          <div className="card p-4"><p className="text-xs text-slate-500">Aporte EsSalud estimado (9 %)</p><p className="text-lg font-semibold">{fmtMoney(planilla * 0.09)}</p></div>
+        </div>
+      );
+    }}
+    columns={[
+      { key: "nombres", label: "Nombres", className: "font-medium" },
+      { key: "dni", label: "DNI", className: "tabular-nums" },
+      { key: "cargo", label: "Cargo" },
+      { key: "area", label: "Área", render: (r: Empleado) => <Badge tone="blue">{r.area}</Badge> },
+      { key: "fecha_ingreso", label: "Ingreso", render: (r: Empleado) => fmtDate(r.fecha_ingreso) },
+      { key: "sueldo", label: "Sueldo", align: "right", render: (r: Empleado) => fmtMoney(r.sueldo) },
+      { key: "estado", label: "Estado", render: (r: Empleado) => <Badge tone={r.estado === "ACTIVO" ? "green" : "gray"}>{r.estado}</Badge> },
+    ]}
+    fields={[
+      { key: "dni", label: "DNI", required: true },
+      { key: "nombres", label: "Nombres y apellidos", required: true },
+      { key: "cargo", label: "Cargo", required: true },
+      { key: "area", label: "Área", type: "select", options: ["Gerencia", "Ventas", "Logística", "Finanzas", "Sistemas", "Otros"] },
+      { key: "sueldo", label: "Sueldo mensual (S/)", type: "number", required: true },
+      { key: "fecha_ingreso", label: "Fecha de ingreso", type: "date", required: true },
+      { key: "estado", label: "Estado", type: "select", options: ["ACTIVO", "CESADO"] },
+    ]}
+    defaults={{ area: "Ventas", estado: "ACTIVO", sueldo: 1130 }}
+    validate={(d, rows, id) => (!/^\d{8}$/.test(String(d.dni)) ? "El DNI debe tener 8 dígitos" : unico("dni", "DNI")(d, rows as unknown as Record<string, unknown>[], id))} />;
+}
