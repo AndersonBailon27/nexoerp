@@ -114,7 +114,8 @@ export default function Compras() {
         prov = await db.insert("proveedores", { tipo_doc: "RUC", num_doc: d.ruc, razon_social: d.razonSocial ?? `Proveedor RUC ${d.ruc}`, email: "", telefono: "", direccion: "", cuenta_detraccion: d.detraccion?.cuenta ?? null });
         toast(`Proveedor nuevo registrado: ${prov.razon_social}`);
       } else {
-        if (/^Proveedor RUC/.test(prov.razon_social) && d.razonSocial) await db.update("proveedores", prov.id, { razon_social: d.razonSocial });
+        // Nombre provisional o con símbolos sueltos (lecturas antiguas): se corrige con el leído
+        if (d.razonSocial && (/^Proveedor RUC/.test(prov.razon_social) || /^[^A-Za-z0-9ÁÉÍÓÚÑ]/.test(prov.razon_social))) await db.update("proveedores", prov.id, { razon_social: d.razonSocial });
         if (!d.detraccion?.cuenta && prov.cuenta_detraccion) setDetCuenta(prov.cuenta_detraccion);
         if (d.detraccion?.cuenta && !prov.cuenta_detraccion) await db.update("proveedores", prov.id, { cuenta_detraccion: d.detraccion.cuenta });
       }
@@ -188,7 +189,7 @@ export default function Compras() {
         if (l.destino === "nuevo") {
           p = await db.insert("productos", {
             codigo: "P" + String(++maxCod).padStart(4, "0"), nombre: titulo(l.descripcion), categoria: "Otros", unidad: unidadDe(l.unidad),
-            precio_compra: l.precio, precio_venta: round2(l.precio * 1.25), stock: 0, stock_minimo: 0,
+            precio_compra: round2(l.precio), precio_venta: round2(l.precio * 1.25), stock: 0, stock_minimo: 0,
           });
           prods = [...prods, p];
         }

@@ -76,9 +76,23 @@ export function VisorFactura({ d, nombre }: { d: DatosFactura; nombre: string })
   );
 }
 
+/** Campo de precio que siempre muestra 2 decimales (el valor exacto se guarda por dentro). */
+function PrecioInput({ valor, onCambio }: { valor: number; onCambio: (v: number) => void }) {
+  const [texto, setTexto] = useState<string | null>(null);
+  return (
+    <input className="input py-1.5 text-right tabular-nums" inputMode="decimal"
+      value={texto ?? valor.toFixed(2)}
+      onFocus={(e) => { setTexto(valor.toFixed(2)); e.target.select(); }}
+      onChange={(e) => setTexto(e.target.value)}
+      onBlur={() => { const v = Number((texto ?? "").replace(",", ".")); if (texto != null && !isNaN(v) && v.toFixed(2) !== valor.toFixed(2)) onCambio(v); setTexto(null); }}
+      onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }} />
+  );
+}
+
 /** Tabla para revisar lo leído y decidir a qué producto va cada línea. */
 export function TablaLineas({ lineas, setLineas, productos }: { lineas: LineaFactura[]; setLineas: (l: LineaFactura[]) => void; productos: Producto[] }) {
   const upd = (i: number, patch: Partial<LineaFactura>) => setLineas(lineas.map((l, k) => {
+    // El importe se calcula con el precio exacto (sin redondear) para que cuadre con la factura
     if (k !== i) return l;
     const n = { ...l, ...patch };
     return { ...n, importe: Math.round(n.cantidad * n.precio * 100) / 100 };
@@ -87,10 +101,10 @@ export function TablaLineas({ lineas, setLineas, productos }: { lineas: LineaFac
     <div className="overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-800">
       <table className="min-w-full text-sm">
         <thead className="bg-slate-50 dark:bg-slate-900/60">
-          <tr><th className="th">Línea de la factura</th><th className="th w-[30%]">Registrar como</th><th className="th w-24 text-right">Cant.</th><th className="th w-32 text-right">P. unit. (inc. IGV)</th><th className="th w-28 text-right">Importe</th><th className="th w-8" /></tr>
+          <tr><th className="th">Línea de la factura</th><th className="th w-[26%]">Registrar como</th><th className="th w-24 text-right">Cant.</th><th className="th w-28 text-right" title="Valor unitario de la factura, sin IGV">V. unit.<br /><span className="font-normal normal-case">sin IGV</span></th><th className="th w-28 text-right" title="Valor unitario + 18 % de IGV">P. unit.<br /><span className="font-normal normal-case">con IGV</span></th><th className="th w-28 text-right">Importe<br /><span className="font-normal normal-case">con IGV</span></th><th className="th w-8" /></tr>
         </thead>
         <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-          {lineas.length === 0 && <tr><td colSpan={6} className="py-6 text-center text-slate-400">No se detectaron productos. Agrégalos abajo manualmente.</td></tr>}
+          {lineas.length === 0 && <tr><td colSpan={7} className="py-6 text-center text-slate-400">No se detectaron productos. Agrégalos abajo manualmente.</td></tr>}
           {lineas.map((l, i) => (
             <tr key={i} className={l.destino === "nuevo" ? "bg-amber-50/50 dark:bg-amber-500/5" : ""}>
               <td className="td"><p className="font-medium leading-snug">{l.descripcion}</p>{l.unidad && <p className="text-xs text-slate-400">{l.unidad}</p>}</td>
@@ -104,7 +118,8 @@ export function TablaLineas({ lineas, setLineas, productos }: { lineas: LineaFac
                 </select>
               </td>
               <td className="td"><input className="input py-1.5 text-right" type="number" min={0} step="any" value={l.cantidad} onChange={(e) => upd(i, { cantidad: Number(e.target.value) })} /></td>
-              <td className="td"><input className="input py-1.5 text-right" type="number" min={0} step="0.01" value={l.precio} onChange={(e) => upd(i, { precio: Number(e.target.value) })} /></td>
+              <td className="td"><PrecioInput valor={l.precio / 1.18} onCambio={(v) => upd(i, { precio: v * 1.18 })} /></td>
+              <td className="td"><PrecioInput valor={l.precio} onCambio={(v) => upd(i, { precio: v })} /></td>
               <td className="td text-right font-medium tabular-nums">{fmtMoney(l.importe)}</td>
               <td className="td"><button className="btn-ghost p-1 text-red-500" onClick={() => setLineas(lineas.filter((_, k) => k !== i))} aria-label="Quitar línea"><Trash2 className="h-4 w-4" /></button></td>
             </tr>

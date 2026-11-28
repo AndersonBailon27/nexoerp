@@ -419,7 +419,7 @@ export function extraer(texto: string, rucPropio?: string): Omit<DatosFactura, "
 
   // Razón social del emisor: en la cabecera, antes de los datos del cliente
   const finCab = Math.min(...[lineas.findIndex((l) => /se[nñ]or|cliente|adquir|fecha\s+de\s+emisi/i.test(l)), 16].filter((x) => x >= 0));
-  const cab = lineas.slice(0, finCab).map((l) => l.replace(/\b5\.\s?A\.\s?C\b/g, "S.A.C").replace(/^[^A-Za-z0-9ÁÉÍÓÚÑ]+/, ""));
+  const cab = lineas.slice(0, finCab).map((l) => l.replace(/\b5\.\s?A\b/g, "S.A").replace(/\bS\.\s?A\.\s?[C€]\b/g, "S.A.C").replace(/^[^A-Za-z0-9ÁÉÍÓÚÑ]+/, ""));
   const sociedad = /(S\.?\s?A\.?\s?C\.?|S\.?\s?A\.?\s?A\.?|E\.?\s?I\.?\s?R\.?\s?L\.?|S\.?\s?R\.?\s?L\.?|S\.?\s?A\.?|S\.?\s?C\.?\s?R\.?\s?L\.?)\s*[.,]?\s*$/i;
   const limpiar = (l: string) => l.replace(/^(raz[oó]n\s+social|denominaci[oó]n|emisor)\s*[:.]?\s*/i, "").replace(/R\.?\s?U\.?\s?C\.?.*$/i, "").replace(/factura.*$/i, "")
     .split(/\s{3,}/).map((x) => x.trim()).filter((x) => /[A-ZÁÉÍÓÚÑ]{3,}/.test(x) || sociedad.test(x))[0] ?? "";
