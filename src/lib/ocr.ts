@@ -32,6 +32,9 @@ export interface DatosFactura {
   texto: string;
   metodo: "pdf-texto" | "ocr";
   paginas: string[]; // imágenes (data URL) de cada página para mostrar al costado
+  url: string; // enlace temporal al archivo original (para verlo con el visor del navegador)
+  esPdf: boolean;
+  renderVacio: boolean; // la imagen generada salió en blanco
 }
 
 type Progreso = (msg: string, pct: number) => void;
@@ -79,32 +82,56 @@ export function armarLineas(items: TextItem[]) {
 async function pdfATextoEImagenes(file: File, onProgress: Progreso) {
   onProgress("Abriendo PDF...", 5);
   const pdfjs = await cargarPdfjs();
-  const doc = await pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
+  // Recursos para PDF "difíciles": fuentes CID (cMaps), fuentes estándar no incrustadas,
+  // imágenes JPEG2000/JBIG2 (facturas escaneadas) y perfiles de color.
+  const base = new URL("./pdfjs/", location.href).href;
+  const doc = await pdfjs.getDocument({
+    data: new Uint8Array(await file.arrayBuffer()),
+    cMapUrl: base + "cmaps/", cMapPacked: true, standardFontDataUrl: base + "standard_fonts/", wasmUrl: base + "wasm/", iccUrl: base + "iccs/",
+    useSystemFonts: true, isEvalSupported: false,
+  } as Parameters<typeof pdfjs.getDocument>[0]).promise;
   const paginas: string[] = [];
   const canvases: HTMLCanvasElement[] = [];
+  let vacio = false;
   let texto = "";
   const n = Math.min(doc.numPages, 5);
   for (let i = 1; i <= n; i++) {
     const page = await doc.getPage(i);
     const content = await page.getTextContent();
     texto += (i > 1 ? "\n" : "") + armarLineas(content.items as TextItem[]);
-    const viewport = page.getViewport({ scale: 2 });
+    const viewport = page.getViewport({ scale: 2.5 });
     const canvas = document.createElement("canvas");
     canvas.width = viewport.width; canvas.height = viewport.height;
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     await page.render({ canvasContext: canvas.getContext("2d")!, canvas, viewport } as any).promise;
     paginas.push(canvas.toDataURL("image/jpeg", 0.85));
+    if (i === 1) vacio = estaEnBlanco(canvas);
     canvases.push(canvas);
     onProgress(`Leyendo página ${i} de ${n}...`, 5 + Math.round((i / n) * 20));
   }
-  return { texto, paginas, canvases };
+  return { texto, paginas, canvases, vacio };
+}
+
+/** ¿La página dibujada quedó toda blanca? (imágenes que el navegador no pudo decodificar) */
+function estaEnBlanco(c: HTMLCanvasElement) {
+  const m = document.createElement("canvas");
+  m.width = 60; m.height = 80;
+  const ctx = m.getContext("2d")!;
+  ctx.drawImage(c, 0, 0, 60, 80);
+  const d = ctx.getImageData(0, 0, 60, 80).data;
+  let oscuros = 0;
+  for (let i = 0; i < d.length; i += 4) if (d[i] + d[i + 1] + d[i + 2] < 600) oscuros++;
+  return oscuros < 15;
 }
 
 async function ocr(imgs: (File | HTMLCanvasElement)[], onProgress: Progreso) {
   onProgress("Cargando motor OCR (la primera vez tarda un poco)...", 25);
   const { createWorker } = await import("tesseract.js");
   let actual = 0;
+  // Motor OCR e idioma español servidos desde el propio sitio: funciona sin internet (después de la primera carga)
+  const base = new URL("./tesseract/", location.href).href;
   const worker = await createWorker("spa", 1, {
+    workerPath: base + "worker.min.js", corePath: base, langPath: base + "lang", gzip: true, workerBlobURL: false,
     logger: (m: { status: string; progress: number }) => {
       if (m.status === "recognizing text") onProgress(`Reconociendo texto${imgs.length > 1 ? ` (página ${actual + 1})` : ""}...`, 30 + Math.round(((actual + m.progress) / imgs.length) * 65));
     },
@@ -175,7 +202,7 @@ export function extraerItems(lineas: string[]): (ItemLeido & { alt?: number })[]
       descripcion = m[1]; cantidad = num(m[2]); unidad = (m[3] ?? "").toUpperCase(); numeros = montosDe(m[4]);
     }
     if (!(cantidad > 0) || !numeros.length) continue;
-    descripcion = descripcion.replace(/\s{2,}/g, " ").trim();
+    descripcion = descripcion.replace(/^[[\]()|{}0-9.,:;\-—_]{1,4}\s+(?=[A-Za-zÁÉÍÓÚÑáéíóúñ])/, "").replace(/\s{2,}/g, " ").trim();
     if (/^(sub)?total|^i\.?g\.?v|gravad|^descuento|^anticipo|^cuota|^monto/i.test(descripcion)) continue;
     // Columnas en cero al final (ICBPER, descuento) no son el importe
     while (numeros.length > 1 && numeros[numeros.length - 1] === 0) numeros.pop();
@@ -237,7 +264,7 @@ function fechaISO(t: string): string | null {
   return null;
 }
 
-export function extraer(texto: string, rucPropio?: string): Omit<DatosFactura, "texto" | "metodo" | "paginas"> {
+export function extraer(texto: string, rucPropio?: string): Omit<DatosFactura, "texto" | "metodo" | "paginas" | "url" | "esPdf" | "renderVacio"> {
   const t = texto.replace(/[|¦]/g, " ").replace(/[ \t]+\n/g, "\n");
   const lineas = t.split("\n").map((l) => l.replace(/\s+$/, "")).filter((l) => l.trim());
 
@@ -273,17 +300,27 @@ export function extraer(texto: string, rucPropio?: string): Omit<DatosFactura, "
   const formaPago = /forma\s+de\s+pago\s*[:.]?\s*cr[eé]dito|condici[oó]n[^\n]*cr[eé]dito|\bcuota\s*(n[º°o]\.?\s*)?0?1\b/i.test(t) ? "CREDITO"
     : /forma\s+de\s+pago\s*[:.]?\s*contado|condici[oó]n[^\n]*contado/i.test(t) ? "CONTADO" : null;
 
-  // Totales (orden de preferencia)
-  const total =
-    montoTras(lineas, /importe\s+total/i) ??
-    montoTras(lineas, /total\s+(a\s+pagar|venta|precio\s+de\s+venta|factura)/i) ??
-    montoTras(lineas, /\btotal\b/i, /sub\s*-?\s*total|total\s+(valor|descuento|anticipo|igv|op|gravad|exoner|inafect)|detracci/i);
-  const igv = montoTras(lineas, /\bI\.?\s?G\.?\s?V\.?\b/i, /exonerad|inafect|incluye|precios/i);
+  // Totales
+  // El OCR a veces lee la "I" de IGV como 1, l o |
+  const igvLeido = montoTras(lineas, /(?:^|[^A-Z0-9])[I1l|]\.?\s?G\.?\s?V\.?(?![A-Z])/i, /exonerad|inafect|incluye|precios/i);
   const subtotal =
     montoTras(lineas, /op(\.|eraci[oó]n)?(es)?\s*gravada/i) ??
     montoTras(lineas, /valor\s+(de\s+)?venta/i) ??
     montoTras(lineas, /sub\s*-?\s*total/i) ??
     montoTras(lineas, /^\s*gravad[ao]\b/i);
+  const candidatos = [
+    montoTras(lineas, /importe\s+total/i),
+    montoTras(lineas, /total\s+(a\s+pagar|venta|precio\s+de\s+venta|factura)/i),
+    ...lineas.filter((l) => /\btotal\b/i.test(l) && !/sub\s*-?\s*total|total\s+(valor|descuento|anticipo|igv|op|gravad|exoner|inafect)|detracci|cantidad|items?|peso/i.test(l))
+      .map((l) => montoTras([l], /\btotal\b/i)),
+  ].filter((x): x is number => x != null && x > 0);
+  const esperado = subtotal != null && igvLeido != null ? subtotal + igvLeido : null;
+  const total =
+    (esperado != null ? candidatos.find((c) => Math.abs(c - esperado) <= 0.1) : undefined) ??
+    (candidatos.length ? (candidatos[0] >= Math.max(...candidatos) * 0.5 ? candidatos[0] : Math.max(...candidatos)) : null) ??
+    (esperado != null ? Math.round(esperado * 100) / 100 : null);
+  // Si no se leyó el IGV pero sí la gravada y el total, se calcula
+  const igv = igvLeido ?? (subtotal != null && total != null && Math.abs(total - subtotal * 1.18) <= 0.1 + total * 0.002 ? Math.round((total - subtotal) * 100) / 100 : null);
 
   // Detracción (SPOT)
   let detraccion: Detraccion | null = null;
@@ -313,19 +350,28 @@ export function extraer(texto: string, rucPropio?: string): Omit<DatosFactura, "
 
 /* ------------------------------------------------------------------ */
 
+/** Si el OCR falla, se sigue mostrando la factura para llenar los datos a mano. */
+async function ocrSeguro(imgs: (File | HTMLCanvasElement)[], onProgress: Progreso) {
+  try { return await ocr(imgs, onProgress); }
+  catch (e) { console.error("OCR", e); return ""; }
+}
+
 export async function leerFactura(file: File, rucPropio: string | undefined, onProgress: Progreso): Promise<DatosFactura> {
   let texto = "";
   let metodo: DatosFactura["metodo"] = "ocr";
   let paginas: string[] = [];
-  if (file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf")) {
+  let renderVacio = false;
+  const esPdf = file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf");
+  const url = URL.createObjectURL(file);
+  if (esPdf) {
     const r = await pdfATextoEImagenes(file, onProgress);
-    paginas = r.paginas;
+    paginas = r.paginas; renderVacio = r.vacio;
     if (r.texto.replace(/\s/g, "").length > 60) { texto = r.texto; metodo = "pdf-texto"; }
-    else texto = await ocr(r.canvases, onProgress);
+    else if (!r.vacio) texto = await ocrSeguro(r.canvases, onProgress);
   } else {
     paginas = [await new Promise<string>((ok, err) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result)); fr.onerror = err; fr.readAsDataURL(file); })];
-    texto = await ocr([file], onProgress);
+    texto = await ocrSeguro([file], onProgress);
   }
   onProgress("Listo", 100);
-  return { ...extraer(texto, rucPropio), texto, metodo, paginas };
+  return { ...extraer(texto, rucPropio), texto, metodo, paginas, url, esPdf, renderVacio };
 }

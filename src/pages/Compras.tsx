@@ -84,9 +84,12 @@ export default function Compras() {
       setLeido(d);
       setLineas(lineasDesde(d, prods));
       setItems([]);
-      if (d.numero) setDocumento(d.numero);
-      if (d.fecha) setFecha(d.fecha);
-      if (d.formaPago) setCondicion(d.formaPago);
+      // Cada factura empieza limpia: nada de la factura anterior se arrastra
+      setProvId(""); setDocumento(d.numero ?? ""); setFecha(d.fecha ?? today());
+      setCondicion("CONTADO"); setDias(30);
+      setDetOn(false); setDetCodigo("037"); setDetPct(12); setDetMonto(0); setDetManual(false); setDetCuenta("");
+      // Crédito solo si la factura lo dice (forma de pago o fecha de vencimiento)
+      if (d.formaPago === "CREDITO") setCondicion("CREDITO");
       if (d.fecha && d.vencimiento) {
         const dd = Math.round((new Date(d.vencimiento).getTime() - new Date(d.fecha).getTime()) / 86400000);
         if (dd > 0) { setCondicion("CREDITO"); setDias(dd); }
@@ -109,6 +112,7 @@ export default function Compras() {
         await proveedores.reload();
         setProvId(prov.id);
       }
+      if (!d.texto.trim()) { toast("No se pudo leer el texto de la factura. Puedes verla al costado e ingresar los datos.", "error"); return; }
       const n = d.items.length;
       toast(n ? `Se leyeron ${n} línea${n > 1 ? "s" : ""} de la factura. Revisa antes de guardar.` : "Se leyó la cabecera, pero no los productos. Agrégalos manualmente.", n ? "ok" : "error");
     } catch (e) {
@@ -212,7 +216,7 @@ export default function Compras() {
           <p className="text-sm font-semibold">{lineas.length ? "Otros productos (opcional)" : "Productos"}</p>
           {bajos.length > 0 && !lineas.length && <button className="text-xs font-medium text-amber-700 underline dark:text-amber-300" onClick={reponer}>Cargar reposición sugerida ({bajos.length})</button>}
         </div>
-        <ItemsEditor productos={productos.rows} items={items} setItems={setItems} precio="precio_compra" />
+        <ItemsEditor productos={productos.rows} items={items} setItems={setItems} precio="precio_compra" sinTotales />
       </div>
 
       {/* Detracción */}
@@ -285,7 +289,7 @@ export default function Compras() {
         footer={<><button className="btn-outline" onClick={() => setNueva(false)}>Cancelar</button><button className="btn-primary" onClick={guardar} disabled={saving || !!progreso}>{saving ? "Registrando..." : "Registrar compra"}</button></>}>
         {leido ? (
           <div className="grid gap-5 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
-            <div className="lg:sticky lg:top-0 h-[420px] lg:h-[calc(100vh-210px)]"><VisorFactura paginas={leido.paginas} nombre={archivo} /></div>
+            <div className="lg:sticky lg:top-0 h-[420px] lg:h-[calc(100vh-210px)]"><VisorFactura key={leido.url} d={leido} nombre={archivo} /></div>
             <div className="min-w-0">{formulario}</div>
           </div>
         ) : formulario}

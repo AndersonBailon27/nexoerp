@@ -38,24 +38,40 @@ export function lineasDesde(d: DatosFactura, productos: Producto[]): LineaFactur
   });
 }
 
-/** Panel con las páginas de la factura, con zoom. */
-export function VisorFactura({ paginas, nombre }: { paginas: string[]; nombre: string }) {
+/** Panel con la factura: imagen con zoom o el PDF original con el visor del navegador. */
+export function VisorFactura({ d, nombre }: { d: DatosFactura; nombre: string }) {
   const [zoom, setZoom] = useState(1);
+  const [modo, setModo] = useState<"imagen" | "original">(d.renderVacio || !d.paginas.length ? "original" : "imagen");
   return (
     <div className="flex h-full flex-col overflow-hidden rounded-lg border border-slate-200 bg-slate-100 dark:border-slate-800 dark:bg-slate-950">
-      <div className="flex items-center justify-between border-b border-slate-200 bg-white px-3 py-2 text-xs dark:border-slate-800 dark:bg-slate-900">
+      <div className="flex items-center justify-between gap-2 border-b border-slate-200 bg-white px-3 py-2 text-xs dark:border-slate-800 dark:bg-slate-900">
         <span className="flex min-w-0 items-center gap-1.5 truncate font-medium"><FileSearch className="h-4 w-4 shrink-0 text-brand-600" /><span className="truncate">{nombre}</span></span>
         <div className="flex shrink-0 items-center gap-1">
-          <button className="btn-ghost p-1" onClick={() => setZoom((z) => Math.max(0.5, z - 0.25))} aria-label="Alejar"><Minus className="h-3.5 w-3.5" /></button>
-          <span className="w-10 text-center tabular-nums">{Math.round(zoom * 100)} %</span>
-          <button className="btn-ghost p-1" onClick={() => setZoom((z) => Math.min(3, z + 0.25))} aria-label="Acercar"><Plus className="h-3.5 w-3.5" /></button>
+          {d.esPdf && (
+            <div className="mr-1 flex rounded-md border border-slate-200 p-0.5 dark:border-slate-700">
+              {(["imagen", "original"] as const).map((m) => (
+                <button key={m} onClick={() => setModo(m)} className={`rounded px-2 py-0.5 ${modo === m ? "bg-brand-600 text-white" : "text-slate-600 dark:text-slate-300"}`}>{m === "imagen" ? "Imagen" : "PDF original"}</button>
+              ))}
+            </div>
+          )}
+          {modo === "imagen" && <>
+            <button className="btn-ghost p-1" onClick={() => setZoom((z) => Math.max(0.5, z - 0.25))} aria-label="Alejar"><Minus className="h-3.5 w-3.5" /></button>
+            <span className="w-10 text-center tabular-nums">{Math.round(zoom * 100)} %</span>
+            <button className="btn-ghost p-1" onClick={() => setZoom((z) => Math.min(3, z + 0.25))} aria-label="Acercar"><Plus className="h-3.5 w-3.5" /></button>
+          </>}
         </div>
       </div>
-      <div className="flex-1 overflow-auto p-3">
-        {paginas.map((src, i) => (
-          <img key={i} src={src} alt={`Página ${i + 1} de la factura`} className="mx-auto mb-3 max-w-none rounded bg-white shadow" style={{ width: `${zoom * 100}%` }} />
-        ))}
-      </div>
+      {modo === "original" ? (
+        <object data={d.url} type="application/pdf" className="h-full w-full flex-1">
+          <div className="p-6 text-center text-sm text-slate-500">Tu navegador no puede mostrar el PDF aquí. <a className="font-medium text-brand-600 underline" href={d.url} target="_blank" rel="noreferrer">Ábrelo en otra pestaña</a>.</div>
+        </object>
+      ) : (
+        <div className="flex-1 overflow-auto p-3">
+          {d.paginas.map((src, i) => (
+            <img key={i} src={src} alt={`Página ${i + 1} de la factura`} className="mx-auto mb-3 max-w-none rounded bg-white shadow" style={{ width: `${zoom * 100}%` }} />
+          ))}
+        </div>
+      )}
     </div>
   );
 }

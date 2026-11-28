@@ -5,12 +5,13 @@ import { desglose, fmtMoney, round2 } from "../lib/utils";
 import { itemDe } from "../lib/ops";
 
 /** Tabla editable de líneas (productos, cantidades y precios) para ventas y compras. */
-export function ItemsEditor({ productos, items, setItems, precio, checkStock }: {
+export function ItemsEditor({ productos, items, setItems, precio, checkStock, sinTotales }: {
   productos: Producto[];
   items: Item[];
   setItems: (i: Item[]) => void;
   precio: "precio_venta" | "precio_compra";
   checkStock?: boolean;
+  sinTotales?: boolean;
 }) {
   const [sel, setSel] = useState("");
   const [q, setQ] = useState("");
@@ -73,11 +74,11 @@ export function ItemsEditor({ productos, items, setItems, precio, checkStock }: 
         </table>
       </div>
 
-      <div className="mt-3 ml-auto w-full max-w-xs space-y-1 text-sm">
+      {!sinTotales && <div className="mt-3 ml-auto w-full max-w-xs space-y-1 text-sm">
         <div className="flex justify-between text-slate-500"><span>Op. gravada</span><span className="tabular-nums">{fmtMoney(tot.subtotal)}</span></div>
         <div className="flex justify-between text-slate-500"><span>IGV (18 %)</span><span className="tabular-nums">{fmtMoney(tot.igv)}</span></div>
         <div className="flex justify-between border-t border-slate-200 pt-1 text-base font-semibold dark:border-slate-800"><span>Total</span><span className="tabular-nums">{fmtMoney(tot.total)}</span></div>
-      </div>
+      </div>}
     </div>
   );
 }
