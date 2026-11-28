@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { CheckCircle2, FileSearch, Minus, Plus, ScanLine, Trash2, TriangleAlert } from "lucide-react";
 import type { DatosFactura, ItemLeido } from "../lib/ocr";
 import type { Producto } from "../lib/types";
@@ -163,8 +163,11 @@ export function ResumenLectura({ d, sumaLineas }: { d: DatosFactura; sumaLineas:
 
 export function ZonaSubida({ onFile, progreso, compacto }: { onFile: (f: File) => void; progreso: { msg: string; pct: number } | null; compacto?: boolean }) {
   const [over, setOver] = useState(false);
+  const archivo = useRef<HTMLInputElement>(null);
+  const abrir = () => { if (!progreso) archivo.current?.click(); };
   return (
-    <label
+    <div
+      role="button" tabIndex={0} onClick={abrir} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); abrir(); } }}
       onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
       onDrop={(e) => { e.preventDefault(); setOver(false); const f = e.dataTransfer.files?.[0]; if (f) onFile(f); }}
       className={`flex cursor-pointer flex-col gap-3 rounded-lg border-2 border-dashed p-4 transition sm:flex-row sm:items-center ${over ? "border-brand-500 bg-brand-50 dark:bg-brand-500/10" : "border-brand-300 bg-brand-50/40 dark:border-brand-500/40 dark:bg-brand-500/5"} ${progreso ? "pointer-events-none" : ""}`}>
@@ -172,23 +175,26 @@ export function ZonaSubida({ onFile, progreso, compacto }: { onFile: (f: File) =
       <div className="flex-1 text-sm">
         <p className="font-medium">{compacto ? "Cambiar factura" : "Lee la factura del proveedor"} <span className="ml-1 rounded bg-brand-100 px-1.5 py-0.5 text-[10px] font-semibold text-brand-700 dark:bg-brand-500/20 dark:text-brand-200">Lector v3</span></p>
         {!compacto && <p className="text-slate-500">Arrastra aquí el PDF o la foto, o haz clic. Se llenan solos el proveedor, los productos, el IGV, el total y la detracción. Si el PDF trae 2 o más facturas, se separan solas.</p>}
+        {!compacto && !progreso && (
+          <select className="mt-2 rounded-md border border-slate-200 bg-transparent px-2 py-1 text-xs text-slate-500 dark:border-slate-700" value=""
+            onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}
+            onChange={async (e) => {
+              const n = e.target.value; if (!n) return;
+              const r = await fetch(`./ejemplos/${n}.pdf`); onFile(new File([await r.blob()], `${n}.pdf`, { type: "application/pdf" }));
+            }}>
+            <option value="">¿Sin factura a mano? Prueba un ejemplo (opcional)</option>
+            <option value="sunat_portal">Factura del portal SUNAT</option>
+            <option value="ose_detraccion">Servicio con detracción</option>
+            <option value="item_numerado">Mercadería (4 productos)</option>
+          </select>
+        )}
         {progreso && (
           <div className="mt-2"><div className="h-1.5 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700"><div className="h-full bg-brand-600 transition-all" style={{ width: `${progreso.pct}%` }} /></div><p className="mt-1 text-xs text-slate-500">{progreso.msg}</p></div>
         )}
       </div>
-      {!compacto && !progreso && (
-        <select className="input w-auto text-xs" value="" onClick={(e) => e.stopPropagation()} onChange={async (e) => {
-          const n = e.target.value; if (!n) return;
-          const r = await fetch(`./ejemplos/${n}.pdf`); onFile(new File([await r.blob()], `${n}.pdf`, { type: "application/pdf" }));
-        }}>
-          <option value="">Probar con un ejemplo…</option>
-          <option value="sunat_portal">Factura del portal SUNAT</option>
-          <option value="ose_detraccion">Servicio con detracción</option>
-          <option value="item_numerado">Mercadería (4 productos)</option>
-        </select>
-      )}
-      <span className="btn-primary">{progreso ? "Leyendo..." : "Subir factura"}</span>
-      <input type="file" accept="image/*,application/pdf" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) onFile(f); e.target.value = ""; }} />
-    </label>
+      <button type="button" className="btn-primary" onClick={(e) => { e.stopPropagation(); abrir(); }} disabled={!!progreso}>{progreso ? "Leyendo..." : "Subir factura"}</button>
+      <input ref={archivo} type="file" accept="image/*,application/pdf" className="hidden" onClick={(e) => e.stopPropagation()}
+        onChange={(e) => { const f = e.target.files?.[0]; if (f) onFile(f); e.target.value = ""; }} />
+    </div>
   );
 }
