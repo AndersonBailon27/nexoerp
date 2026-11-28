@@ -92,24 +92,24 @@ async function pdfATextoEImagenes(file: File, onProgress: Progreso) {
   } as Parameters<typeof pdfjs.getDocument>[0]).promise;
   const paginas: string[] = [];
   const canvases: HTMLCanvasElement[] = [];
-  let vacio = false;
-  let texto = "";
-  const n = Math.min(doc.numPages, 5);
+  const textos: string[] = [];
+  const vacias: boolean[] = [];
+  const n = Math.min(doc.numPages, 10);
   for (let i = 1; i <= n; i++) {
     const page = await doc.getPage(i);
     const content = await page.getTextContent();
-    texto += (i > 1 ? "\n" : "") + armarLineas(content.items as TextItem[]);
+    textos.push(armarLineas(content.items as TextItem[]));
     const viewport = page.getViewport({ scale: 2.5 });
     const canvas = document.createElement("canvas");
     canvas.width = viewport.width; canvas.height = viewport.height;
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     await page.render({ canvasContext: canvas.getContext("2d")!, canvas, viewport } as any).promise;
     paginas.push(canvas.toDataURL("image/jpeg", 0.85));
-    if (i === 1) vacio = estaEnBlanco(canvas);
+    vacias.push(estaEnBlanco(canvas));
     canvases.push(canvas);
-    onProgress(`Leyendo página ${i} de ${n}...`, 5 + Math.round((i / n) * 20));
+    onProgress(`Abriendo página ${i} de ${n}...`, 5 + Math.round((i / n) * 20));
   }
-  return { texto, paginas, canvases, vacio };
+  return { textos, paginas, canvases, vacias };
 }
 
 /** ¿La página dibujada quedó toda blanca? (imágenes que el navegador no pudo decodificar) */
@@ -124,7 +124,7 @@ function estaEnBlanco(c: HTMLCanvasElement) {
   return oscuros < 15;
 }
 
-async function ocr(imgs: (File | HTMLCanvasElement)[], onProgress: Progreso) {
+async function ocr(imgs: (File | HTMLCanvasElement)[], onProgress: Progreso): Promise<string[]> {
   onProgress("Cargando motor OCR (la primera vez tarda un poco)...", 25);
   const { createWorker } = await import("tesseract.js");
   let actual = 0;
@@ -139,9 +139,9 @@ async function ocr(imgs: (File | HTMLCanvasElement)[], onProgress: Progreso) {
   try {
     // PSM 6 = bloque de texto uniforme: conserva mejor las filas de las tablas
     await worker.setParameters({ tessedit_pageseg_mode: "6" as never, preserve_interword_spaces: "1" });
-    let texto = "";
-    for (actual = 0; actual < imgs.length; actual++) texto += (await worker.recognize(imgs[actual])).data.text + "\n";
-    return texto;
+    const textos: string[] = [];
+    for (actual = 0; actual < imgs.length; actual++) textos.push((await worker.recognize(imgs[actual])).data.text);
+    return textos;
   } finally {
     await worker.terminate();
   }
@@ -351,27 +351,95 @@ export function extraer(texto: string, rucPropio?: string): Omit<DatosFactura, "
 /* ------------------------------------------------------------------ */
 
 /** Si el OCR falla, se sigue mostrando la factura para llenar los datos a mano. */
-async function ocrSeguro(imgs: (File | HTMLCanvasElement)[], onProgress: Progreso) {
+async function ocrSeguro(imgs: (File | HTMLCanvasElement)[], onProgress: Progreso): Promise<string[]> {
   try { return await ocr(imgs, onProgress); }
-  catch (e) { console.error("OCR", e); return ""; }
+  catch (e) { console.error("OCR", e); return imgs.map(() => ""); }
 }
 
-export async function leerFactura(file: File, rucPropio: string | undefined, onProgress: Progreso): Promise<DatosFactura> {
-  let texto = "";
-  let metodo: DatosFactura["metodo"] = "ocr";
-  let paginas: string[] = [];
-  let renderVacio = false;
+/* ------------------------------------------------------------------ */
+/*  Varias facturas en un mismo archivo                                */
+/* ------------------------------------------------------------------ */
+
+const SERIE = /\b([FE][A-Z0-9]{3})\s*[-–—]\s*(?:N[º°o]\.?\s*)?(\d{1,8})\b/;
+
+/**
+ * Separa el texto en facturas. Una factura empieza donde aparece una serie-número nueva
+ * cerca de la palabra "FACTURA". Sirve para PDF con 2 facturas en páginas distintas
+ * o en la misma página (una arriba y otra abajo). Copias repetidas de la misma factura se unen.
+ */
+export function separarFacturas(paginas: string[]): { texto: string; paginas: number[] }[] {
+  const lineas: { t: string; p: number }[] = [];
+  paginas.forEach((txt, p) => txt.split("\n").forEach((t) => lineas.push({ t, p })));
+  const cabeceras: { i: number; serie: string }[] = [];
+  lineas.forEach((l, i) => {
+    const m = l.t.match(SERIE);
+    if (!m) return;
+    const contexto = lineas.slice(Math.max(0, i - 5), i + 3).map((x) => x.t).join(" ");
+    if (!/factura|boleta|recibo|nota\s+de/i.test(contexto)) return;
+    const serie = `${m[1].toUpperCase()}-${Number(m[2])}`;
+    const ultima = cabeceras[cabeceras.length - 1];
+    if (!ultima || ultima.serie !== serie) {
+      if (cabeceras.some((c) => c.serie === serie)) return; // copia de una factura ya vista
+      cabeceras.push({ i, serie });
+    }
+  });
+  const esTotal = (t: string) => /importe\s+total|total\s+a\s+pagar|^\s*total\b|\btotal\s*[:S]/i.test(t);
+  if (cabeceras.length < 2) return [{ texto: paginas.join("\n"), paginas: paginas.map((_, i) => i) }];
+
+  // Inicio de cada factura: unas líneas antes de su serie (para incluir el nombre y RUC del emisor),
+  // pero nunca antes del total de la factura anterior.
+  const inicios = cabeceras.map((c, k) => {
+    if (k === 0) return 0;
+    const prev = cabeceras[k - 1].i;
+    let tope = prev;
+    for (let j = c.i - 1; j > prev; j--) if (esTotal(lineas[j].t)) { tope = j; break; }
+    let ini = Math.max(tope + 1, c.i - 4);
+    while (ini < c.i && lineas[ini].p !== lineas[c.i].p) ini++; // no se cruza a la página anterior
+    return ini;
+  });
+  const partes = inicios.map((ini, k) => lineas.slice(ini, k + 1 < inicios.length ? inicios[k + 1] : lineas.length));
+  // Una parte sin total se une a la anterior (no era otra factura)
+  const unidas: typeof partes = [];
+  for (const parte of partes) {
+    if (unidas.length && !parte.some((x) => esTotal(x.t))) unidas[unidas.length - 1].push(...parte);
+    else unidas.push(parte);
+  }
+  return unidas.map((parte) => ({ texto: parte.map((x) => x.t).join("\n"), paginas: [...new Set(parte.map((x) => x.p))] }));
+}
+
+/** Lee un archivo (PDF o imagen) y devuelve una o más facturas. */
+export async function leerFacturas(file: File, rucPropio: string | undefined, onProgress: Progreso): Promise<DatosFactura[]> {
   const esPdf = file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf");
   const url = URL.createObjectURL(file);
+  let imagenes: string[] = [];
+  let textos: string[] = [];
+  let metodos: DatosFactura["metodo"][] = [];
+  let vacias: boolean[] = [];
   if (esPdf) {
     const r = await pdfATextoEImagenes(file, onProgress);
-    paginas = r.paginas; renderVacio = r.vacio;
-    if (r.texto.replace(/\s/g, "").length > 60) { texto = r.texto; metodo = "pdf-texto"; }
-    else if (!r.vacio) texto = await ocrSeguro(r.canvases, onProgress);
+    imagenes = r.paginas; vacias = r.vacias;
+    textos = r.textos.slice();
+    metodos = textos.map((t) => (t.replace(/\s/g, "").length > 60 ? "pdf-texto" : "ocr"));
+    // Páginas sin texto (escaneadas) o con texto ilegible (fuentes raras): se pasan por OCR
+    const legible = (t: string) => /\b(10|15|17|20)\d{9}\b/.test(t) || /total/i.test(t);
+    const aOcr = textos.map((t, i) => (metodos[i] === "ocr" || !legible(t)) && !vacias[i] ? i : -1).filter((i) => i >= 0);
+    if (aOcr.length) {
+      const leidos = await ocrSeguro(aOcr.map((i) => r.canvases[i]), onProgress);
+      aOcr.forEach((pi, k) => { if (leidos[k].trim()) { textos[pi] = leidos[k]; metodos[pi] = "ocr"; } });
+    }
   } else {
-    paginas = [await new Promise<string>((ok, err) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result)); fr.onerror = err; fr.readAsDataURL(file); })];
-    texto = await ocrSeguro([file], onProgress);
+    imagenes = [await new Promise<string>((ok, err) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result)); fr.onerror = err; fr.readAsDataURL(file); })];
+    textos = await ocrSeguro([file], onProgress);
+    metodos = ["ocr"]; vacias = [false];
   }
   onProgress("Listo", 100);
-  return { ...extraer(texto, rucPropio), texto, metodo, paginas, url, esPdf, renderVacio };
+  const grupos = separarFacturas(textos);
+  return grupos.map((g) => ({
+    ...extraer(g.texto, rucPropio),
+    texto: g.texto,
+    metodo: g.paginas.some((p) => metodos[p] === "ocr") ? "ocr" : "pdf-texto",
+    paginas: g.paginas.map((p) => imagenes[p]),
+    url, esPdf,
+    renderVacio: g.paginas.every((p) => vacias[p]),
+  }));
 }

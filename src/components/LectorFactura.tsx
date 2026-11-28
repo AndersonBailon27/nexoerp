@@ -151,8 +151,8 @@ export function ZonaSubida({ onFile, progreso, compacto }: { onFile: (f: File) =
       className={`flex cursor-pointer flex-col gap-3 rounded-lg border-2 border-dashed p-4 transition sm:flex-row sm:items-center ${over ? "border-brand-500 bg-brand-50 dark:bg-brand-500/10" : "border-brand-300 bg-brand-50/40 dark:border-brand-500/40 dark:bg-brand-500/5"} ${progreso ? "pointer-events-none" : ""}`}>
       <ScanLine className="h-8 w-8 shrink-0 text-brand-600" />
       <div className="flex-1 text-sm">
-        <p className="font-medium">{compacto ? "Cambiar factura" : "Lee la factura del proveedor"}</p>
-        {!compacto && <p className="text-slate-500">Arrastra aquí el PDF o la foto, o haz clic. Se llenan solos el proveedor, los productos, el IGV, el total y la detracción.</p>}
+        <p className="font-medium">{compacto ? "Cambiar factura" : "Lee la factura del proveedor"} <span className="ml-1 rounded bg-brand-100 px-1.5 py-0.5 text-[10px] font-semibold text-brand-700 dark:bg-brand-500/20 dark:text-brand-200">Lector v3</span></p>
+        {!compacto && <p className="text-slate-500">Arrastra aquí el PDF o la foto, o haz clic. Se llenan solos el proveedor, los productos, el IGV, el total y la detracción. Si el PDF trae 2 o más facturas, se separan solas.</p>}
         {progreso && (
           <div className="mt-2"><div className="h-1.5 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700"><div className="h-full bg-brand-600 transition-all" style={{ width: `${progreso.pct}%` }} /></div><p className="mt-1 text-xs text-slate-500">{progreso.msg}</p></div>
         )}

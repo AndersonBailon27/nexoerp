@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Ban, Eye, HandCoins, PackagePlus, Plus, Printer, ShoppingCart, Truck } from "lucide-react";
 import * as db from "../lib/db";
-import { leerFactura, DatosFactura } from "../lib/ocr";
+import { leerFacturas, DatosFactura } from "../lib/ocr";
 import { CobroModal } from "./Cuentas";
 import { DataTable } from "../components/DataTable";
 import { ItemsEditor } from "../components/ItemsEditor";
@@ -55,6 +55,9 @@ export default function Compras() {
   const [leido, setLeido] = useState<DatosFactura | null>(null);
   const [archivo, setArchivo] = useState("");
   const [lineas, setLineas] = useState<LineaFactura[]>([]);
+  const [cola, setCola] = useState<DatosFactura[]>([]); // facturas encontradas en el archivo
+  const [actual, setActual] = useState(0);
+  const [hechas, setHechas] = useState<number[]>([]);
   // Detracción
   const [detOn, setDetOn] = useState(false);
   const [detCodigo, setDetCodigo] = useState("037");
@@ -72,52 +75,65 @@ export default function Compras() {
 
   const reset = () => {
     setProvId(""); setFecha(today()); setDocumento(""); setItems([]); setCondicion("CONTADO"); setDias(30);
-    setLeido(null); setArchivo(""); setLineas([]); setDetOn(false); setDetCodigo("037"); setDetPct(12); setDetMonto(0); setDetManual(false); setDetCuenta("");
+    setLeido(null); setArchivo(""); setLineas([]); setCola([]); setActual(0); setHechas([]); setDetOn(false); setDetCodigo("037"); setDetPct(12); setDetMonto(0); setDetManual(false); setDetCuenta("");
+  };
+
+  /** Llena el formulario con una factura leída (cada factura empieza limpia). */
+  const aplicar = async (d: DatosFactura) => {
+    const prods = await db.list("productos");
+    setLeido(d);
+    setLineas(lineasDesde(d, prods));
+    setItems([]);
+    setProvId(""); setDocumento(d.numero ?? ""); setFecha(d.fecha ?? today());
+    setCondicion("CONTADO"); setDias(30);
+    setDetOn(false); setDetCodigo("037"); setDetPct(12); setDetMonto(0); setDetManual(false); setDetCuenta("");
+    // Crédito solo si la factura lo dice (forma de pago o fecha de vencimiento)
+    if (d.formaPago === "CREDITO") setCondicion("CREDITO");
+    if (d.fecha && d.vencimiento) {
+      const dd = Math.round((new Date(d.vencimiento).getTime() - new Date(d.fecha).getTime()) / 86400000);
+      if (dd > 0) { setCondicion("CREDITO"); setDias(dd); }
+    }
+    if (d.detraccion) {
+      setDetOn(true);
+      const spot = SPOT.find((x) => x.codigo === d.detraccion!.codigo);
+      if (d.detraccion.codigo) setDetCodigo(d.detraccion.codigo);
+      setDetPct(d.detraccion.porcentaje ?? spot?.pct ?? 12);
+      if (d.detraccion.monto != null) { setDetMonto(d.detraccion.monto); setDetManual(true); }
+      if (d.detraccion.cuenta) setDetCuenta(d.detraccion.cuenta);
+    }
+    if (d.ruc) {
+      const provs = await db.list("proveedores");
+      let prov = provs.find((p) => p.num_doc === d.ruc);
+      if (!prov) {
+        prov = await db.insert("proveedores", { tipo_doc: "RUC", num_doc: d.ruc, razon_social: d.razonSocial ?? `Proveedor RUC ${d.ruc}`, email: "", telefono: "", direccion: "", cuenta_detraccion: d.detraccion?.cuenta ?? null });
+        toast(`Proveedor nuevo registrado: ${prov.razon_social}`);
+      } else if (!d.detraccion?.cuenta && prov.cuenta_detraccion) setDetCuenta(prov.cuenta_detraccion);
+      await proveedores.reload();
+      setProvId(prov.id);
+    }
   };
 
   const leer = async (file: File) => {
-    setLeido(null); setArchivo(file.name);
+    setLeido(null); setArchivo(file.name); setCola([]); setActual(0); setHechas([]);
     try {
       const emp = (await db.list("empresa"))[0];
-      const d = await leerFactura(file, emp?.ruc, (msg, pct) => setProgreso({ msg, pct }));
-      const prods = await db.list("productos");
-      setLeido(d);
-      setLineas(lineasDesde(d, prods));
-      setItems([]);
-      // Cada factura empieza limpia: nada de la factura anterior se arrastra
-      setProvId(""); setDocumento(d.numero ?? ""); setFecha(d.fecha ?? today());
-      setCondicion("CONTADO"); setDias(30);
-      setDetOn(false); setDetCodigo("037"); setDetPct(12); setDetMonto(0); setDetManual(false); setDetCuenta("");
-      // Crédito solo si la factura lo dice (forma de pago o fecha de vencimiento)
-      if (d.formaPago === "CREDITO") setCondicion("CREDITO");
-      if (d.fecha && d.vencimiento) {
-        const dd = Math.round((new Date(d.vencimiento).getTime() - new Date(d.fecha).getTime()) / 86400000);
-        if (dd > 0) { setCondicion("CREDITO"); setDias(dd); }
+      const lista = await leerFacturas(file, emp?.ruc, (msg, pct) => setProgreso({ msg, pct }));
+      setCola(lista);
+      await aplicar(lista[0]);
+      if (!lista.some((d) => d.texto.trim())) { toast("No se pudo leer el texto de la factura. Puedes verla al costado e ingresar los datos.", "error"); return; }
+      if (lista.length > 1) toast(`El archivo tiene ${lista.length} facturas. Regístralas una por una con las pestañas de arriba.`);
+      else {
+        const n = lista[0].items.length;
+        toast(n ? `Se leyeron ${n} línea${n > 1 ? "s" : ""} de la factura. Revisa antes de guardar.` : "Se leyó la cabecera, pero no los productos. Agrégalos manualmente.", n ? "ok" : "error");
       }
-      if (d.detraccion) {
-        setDetOn(true);
-        const spot = SPOT.find((s) => s.codigo === d.detraccion!.codigo);
-        if (d.detraccion.codigo) setDetCodigo(d.detraccion.codigo);
-        setDetPct(d.detraccion.porcentaje ?? spot?.pct ?? 12);
-        if (d.detraccion.monto != null) { setDetMonto(d.detraccion.monto); setDetManual(true); }
-        if (d.detraccion.cuenta) setDetCuenta(d.detraccion.cuenta);
-      }
-      if (d.ruc) {
-        const provs = await db.list("proveedores");
-        let prov = provs.find((p) => p.num_doc === d.ruc);
-        if (!prov) {
-          prov = await db.insert("proveedores", { tipo_doc: "RUC", num_doc: d.ruc, razon_social: d.razonSocial ?? `Proveedor RUC ${d.ruc}`, email: "", telefono: "", direccion: "", cuenta_detraccion: d.detraccion?.cuenta ?? null });
-          toast(`Proveedor nuevo registrado: ${prov.razon_social}`);
-        } else if (!d.detraccion?.cuenta && prov.cuenta_detraccion) setDetCuenta(prov.cuenta_detraccion);
-        await proveedores.reload();
-        setProvId(prov.id);
-      }
-      if (!d.texto.trim()) { toast("No se pudo leer el texto de la factura. Puedes verla al costado e ingresar los datos.", "error"); return; }
-      const n = d.items.length;
-      toast(n ? `Se leyeron ${n} línea${n > 1 ? "s" : ""} de la factura. Revisa antes de guardar.` : "Se leyó la cabecera, pero no los productos. Agrégalos manualmente.", n ? "ok" : "error");
     } catch (e) {
       toast("No se pudo leer el archivo: " + (e instanceof Error ? e.message : String(e)), "error");
     } finally { setProgreso(null); }
+  };
+
+  const irA = async (k: number) => {
+    setActual(k); await aplicar(cola[k]);
+    document.querySelectorAll(".fixed.inset-0").forEach((el) => el.scrollTo({ top: 0, behavior: "smooth" }));
   };
 
   const guardar = async () => {
@@ -159,7 +175,11 @@ export default function Compras() {
       });
       const nuevos = lineas.filter((l) => l.destino === "nuevo").length;
       toast(`Compra ${c.numero} registrada${nuevos ? ` · ${nuevos} producto(s) nuevo(s) creados` : ""}`);
-      setNueva(false); reset(); reload(); productos.reload();
+      reload(); productos.reload();
+      const listas = [...hechas, actual];
+      const siguiente = cola.findIndex((_, k) => !listas.includes(k));
+      if (cola.length > 1 && siguiente >= 0) { setHechas(listas); await irA(siguiente); toast(`Ahora la factura ${siguiente + 1} de ${cola.length}`); }
+      else { setNueva(false); reset(); }
     } catch (e) { toast(e instanceof Error ? e.message : "Error", "error"); }
     finally { setSaving(false); }
   };
@@ -186,6 +206,17 @@ export default function Compras() {
   const formulario = (
     <div className="space-y-4">
       <ZonaSubida onFile={leer} progreso={progreso} compacto={!!leido} />
+      {cola.length > 1 && (
+        <div className="flex flex-wrap gap-2">
+          {cola.map((d, k) => (
+            <button key={k} onClick={() => irA(k)} disabled={hechas.includes(k)}
+              className={`rounded-lg border px-3 py-2 text-left text-xs transition ${k === actual ? "border-brand-500 bg-brand-50 ring-2 ring-brand-500/20 dark:bg-brand-500/10" : "border-slate-200 hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800"} ${hechas.includes(k) ? "opacity-60" : ""}`}>
+              <p className="font-semibold">Factura {k + 1} de {cola.length} {hechas.includes(k) && "✓ registrada"}</p>
+              <p className="text-slate-500">{d.numero ?? "sin número"} · {d.total != null ? fmtMoney(d.total) : "total no leído"}</p>
+            </button>
+          ))}
+        </div>
+      )}
       {leido && <ResumenLectura d={leido} sumaLineas={round2(lineas.reduce((a, l) => a + l.importe, 0))} />}
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -285,11 +316,11 @@ export default function Compras() {
           </>
         )} />
 
-      <Modal open={nueva} onClose={() => setNueva(false)} title={leido ? `Nueva compra · ${archivo}` : "Nueva compra"} size={leido ? "full" : "xl"}
-        footer={<><button className="btn-outline" onClick={() => setNueva(false)}>Cancelar</button><button className="btn-primary" onClick={guardar} disabled={saving || !!progreso}>{saving ? "Registrando..." : "Registrar compra"}</button></>}>
+      <Modal open={nueva} onClose={() => setNueva(false)} title={leido ? `Nueva compra · ${archivo}${cola.length > 1 ? ` · factura ${actual + 1} de ${cola.length}` : ""}` : "Nueva compra"} size={leido ? "full" : "xl"}
+        footer={<><button className="btn-outline" onClick={() => setNueva(false)}>Cancelar</button><button className="btn-primary" onClick={guardar} disabled={saving || !!progreso}>{saving ? "Registrando..." : cola.length > 1 && cola.some((_, k) => k !== actual && !hechas.includes(k)) ? "Registrar y seguir con la siguiente" : "Registrar compra"}</button></>}>
         {leido ? (
           <div className="grid gap-5 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
-            <div className="lg:sticky lg:top-0 h-[420px] lg:h-[calc(100vh-210px)]"><VisorFactura key={leido.url} d={leido} nombre={archivo} /></div>
+            <div className="lg:sticky lg:top-0 h-[420px] lg:h-[calc(100vh-210px)]"><VisorFactura key={leido.url + actual} d={leido} nombre={archivo} /></div>
             <div className="min-w-0">{formulario}</div>
           </div>
         ) : formulario}
