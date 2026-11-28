@@ -21,6 +21,7 @@ export interface DatosFactura {
   tipo: TipoDoc;
   referencia: string | null; // documento que modifica (notas de crédito/débito)
   totalEnLetras: number | null; // monto leído de "SON: ... SOLES"
+  calculados: string[]; // campos que no se leyeron bien y se calcularon a partir del total
   ruc: string | null;
   razonSocial: string | null;
   numero: string | null;
@@ -302,7 +303,7 @@ function filaPorPares(l: string): Fila | null {
 export function extraerItems(lineas: string[]): Fila[] {
   const items: Fila[] = [];
   const ini = lineas.findIndex((l) => /cant(idad)?\.?/i.test(l) && /(descrip|detalle|producto|art[ií]culo)/i.test(l));
-  const finRel = lineas.slice(ini + 1).findIndex((l) => /(sub\s*total|op(\.|eraci[oó]n)?(es)?\s*gravad|^\s*gravad[ao]|valor\s+(de\s+)?venta|total\s+valor|importe\s+total|^\s*son\s*[:;.]|\bson\s*:|total\s+op|importe\s+en\s+letras|observaciones)/i.test(l));
+  const finRel = lineas.slice(ini + 1).findIndex((l) => /(sub\s*total|op(?:[.,]|eraci[oó]n)?(?:es)?\s*gravad|^\s*gravad[ao]|valor\s+(de\s+)?venta|total\s+valor|importe\s+total|^\s*son\s*[:;.]|\bson\s*:|total\s+op|importe\s+en\s+letras|observaciones)/i.test(l));
   const zona = lineas.slice(ini + 1, finRel >= 0 ? ini + 1 + finRel : lineas.length);
   const COD = String.raw`(?:[A-Z]{1,6}-?\d[A-Z0-9-]*|\d{5,14})`;
   const filaA = re(String.raw`^(?:\d{1,3}\s+(?=${NUM}\s))?(${NUM})\s+(?:(${UNIDADES})\b\.?\s+)?(?:${COD}\s+)?(.+?)((?:\s+${MONTO}){1,4})\s*$`, "i");
@@ -485,7 +486,7 @@ export function extraer(texto: string, rucPropio?: string): Omit<DatosFactura, "
   // Totales
   const igvLeido = montoTras(lineas, /(?:^|[^A-Z0-9])[I1l|]\.?\s?[G6C]\.?\s?V\.?(?![A-Z])/i, /exonerad|inafect|incluye|precios|cuenta|detracc/i);
   let subtotal =
-    montoTras(lineas, /op(\.|eraci[oó]n)?(es)?\s*gravad/i) ??
+    montoTras(lineas, /op(?:[.,]|eraci[oó]n)?(?:es)?\s*gravad/i) ??
     montoTras(lineas, /valor\s+(de\s+)?venta/i) ??
     montoTras(lineas, /sub\s*-?\s*total/i) ??
     montoTras(lineas, /^\s*gravad[ao]\b/i);
@@ -528,15 +529,18 @@ export function extraer(texto: string, rucPropio?: string): Omit<DatosFactura, "
   // Si el total no se leyó bien pero sí el neto y la detracción, se reconstruye
   if (detraccion?.monto && netoPagar && (!total || (enLetras == null && !cerca(total, netoPagar + detraccion.monto, 0.002)))) total = r2(netoPagar + detraccion.monto);
 
-  // Si no se leyó el IGV o la gravada, se calculan con el total (IGV 18 %)
-  if (subtotal == null && total != null && igvLeido != null && cerca(total - igvLeido, total / 1.18, 0.003)) subtotal = r2(total - igvLeido);
-  const igv = igvLeido != null && total != null && subtotal != null && !cerca(igvLeido + subtotal, total, 0.002)
-    ? r2(total - subtotal)
-    : igvLeido ?? (subtotal != null && total != null && cerca(total, subtotal * 1.18, 0.002) ? r2(total - subtotal) : null);
-
-  // Sin gravada ni IGV legibles: se calculan desde el total (IGV 18 %)
-  let igvFinal = igv;
-  if (subtotal == null && igvFinal == null && total != null && tipo !== "BOLETA") { subtotal = r2(total / 1.18); igvFinal = r2(total - subtotal); }
+  // Gravada e IGV deben cumplir: gravada + IGV = total y IGV = 18 % de la gravada.
+  // El total es lo más confiable (se valida con el monto en letras), así que lo que no cuadre se recalcula.
+  const calculados: string[] = [];
+  let igvFinal: number | null = igvLeido;
+  const exonerado = montoTras(lineas, /op(?:[.,]|eraci[oó]n)?(?:es)?\s*(exonerad|inafect)/i) ?? 0;
+  if (total != null && tipo !== "BOLETA" && exonerado < 1) {
+    const okSub = subtotal != null && cerca(subtotal * 1.18, total, 0.003);
+    const okIgv = igvFinal != null && cerca(igvFinal, total - total / 1.18, 0.01);
+    if (okSub && !okIgv) { igvFinal = r2(total - subtotal!); calculados.push("IGV"); }
+    else if (!okSub && okIgv) { subtotal = r2(total - igvFinal!); calculados.push("Op. gravada"); }
+    else if (!okSub && !okIgv) { subtotal = r2(total / 1.18); igvFinal = r2(total - subtotal); calculados.push("Op. gravada", "IGV"); }
+  }
 
   // Productos
   let filas = extraerItems(lineas);
@@ -556,7 +560,7 @@ export function extraer(texto: string, rucPropio?: string): Omit<DatosFactura, "
   }
 
   return {
-    tipo, referencia, totalEnLetras: enLetras,
+    tipo, referencia, totalEnLetras: enLetras, calculados,
     ruc, razonSocial, numero, fecha, vencimiento, moneda, formaPago,
     items: tipo === "NOTA_CREDITO" && total != null
       ? [{ cantidad: 1, unidad: "", descripcion: (lineas.find((l) => /motivo|sustento|descuento|devoluci/i.test(l)) ?? "Nota de crédito").replace(/^.*?(motivo\s+o?\s*|sustento\s*\*?\s*)/i, "").replace(/\s{2,}/g, " ").trim(), precio: total, importe: total }]

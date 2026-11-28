@@ -149,6 +149,7 @@ export function ResumenLectura({ d, sumaLineas }: { d: DatosFactura; sumaLineas:
       </div>
       {nc && <p className="rounded-md bg-violet-100 px-2.5 py-1.5 text-xs font-medium text-violet-800 dark:bg-violet-500/15 dark:text-violet-200">Es una NOTA DE CRÉDITO{d.referencia ? ` que modifica la factura ${d.referencia}` : ""}.</p>}
       {d.totalEnLetras != null && d.total != null && Math.abs(d.totalEnLetras - d.total) > 0.05 && <p className="flex items-center gap-1.5 text-xs font-medium text-amber-600"><TriangleAlert className="h-3.5 w-3.5" /> El monto en letras ({fmtMoney(d.totalEnLetras)}) no coincide con el total leído.</p>}
+      {d.calculados.length > 0 && <p className="text-xs text-slate-500">{d.calculados.join(" e ")} {d.calculados.length > 1 ? "se calcularon" : "se calculó"} a partir del total (IGV 18 %), porque en la imagen no se leía bien.</p>}
       {d.omitidas.length > 0 && <p className="text-xs text-slate-500">Se omitieron {d.omitidas.length} página(s) que no son comprobantes: {d.omitidas.join(" · ")}.</p>}
       {d.moneda === "USD" && <p className="flex items-center gap-1.5 text-xs font-medium text-amber-600"><TriangleAlert className="h-3.5 w-3.5" /> La factura está en dólares: convierte los precios a soles antes de guardar.</p>}
       <p className={`flex items-center gap-1.5 text-xs font-medium ${cuadra ? "text-emerald-600" : "text-amber-600"}`}>
