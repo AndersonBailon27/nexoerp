@@ -42,8 +42,10 @@ type Progreso = (msg: string, pct: number) => void;
 
 async function cargarPdfjs() {
   const pdfjs = await import("pdfjs-dist");
-  const workerUrl = (await import("pdfjs-dist/build/pdf.worker.min.mjs?url")).default;
-  pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
+  // El lector de PDF corre en la misma página (sin Web Worker aparte): así funciona en cualquier
+  // hosting o vista previa, incluso donde los workers están bloqueados.
+  const g = globalThis as unknown as { pdfjsWorker?: unknown };
+  if (!g.pdfjsWorker) g.pdfjsWorker = await import("pdfjs-dist/build/pdf.worker.min.mjs");
   return pdfjs;
 }
 

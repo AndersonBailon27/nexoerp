@@ -141,6 +141,17 @@ export function ZonaSubida({ onFile, progreso, compacto }: { onFile: (f: File) =
           <div className="mt-2"><div className="h-1.5 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700"><div className="h-full bg-brand-600 transition-all" style={{ width: `${progreso.pct}%` }} /></div><p className="mt-1 text-xs text-slate-500">{progreso.msg}</p></div>
         )}
       </div>
+      {!compacto && !progreso && (
+        <select className="input w-auto text-xs" value="" onClick={(e) => e.stopPropagation()} onChange={async (e) => {
+          const n = e.target.value; if (!n) return;
+          const r = await fetch(`./ejemplos/${n}.pdf`); onFile(new File([await r.blob()], `${n}.pdf`, { type: "application/pdf" }));
+        }}>
+          <option value="">Probar con un ejemplo…</option>
+          <option value="sunat_portal">Factura del portal SUNAT</option>
+          <option value="ose_detraccion">Servicio con detracción</option>
+          <option value="item_numerado">Mercadería (4 productos)</option>
+        </select>
+      )}
       <span className="btn-primary">{progreso ? "Leyendo..." : "Subir factura"}</span>
       <input type="file" accept="image/*,application/pdf" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) onFile(f); e.target.value = ""; }} />
     </label>
