@@ -1,4 +1,4 @@
-import type { Cliente, Compra, Cotizacion, Empleado, Empresa, Item, Kardex, MovFinanza, Pago, Perfil, Planilla, Producto, Proveedor, Venta } from "./types";
+import type { Almacen, Auditoria, Caja, OrdenCompra, Traslado, Cliente, Compra, Cotizacion, Empleado, Empresa, Item, Kardex, MovFinanza, Pago, Perfil, Planilla, Producto, Proveedor, Venta } from "./types";
 import { calcular, totales } from "./planilla";
 import { desglose, round2 } from "./utils";
 
@@ -16,19 +16,19 @@ export function buildSeed() {
   const now = new Date();
 
   const empresa: Empresa[] = [{
-    id: "principal", razon_social: "Distribuidora Andina S.A.C.", ruc: "20612345678",
+    id: "principal", razon_social: "Distribuidora Andina S.A.C.", ruc: "20612345679",
     direccion: "Av. Los Próceres 1250, San Juan de Lurigancho, Lima", telefono: "(01) 456-7890", email: "ventas@andina.pe",
     created_at: iso(now),
   }];
 
   const clientes: Cliente[] = [
-    ["RUC", "20501234561", "Minimarket El Sol E.I.R.L.", "Jr. Huancayo 345, Lima"],
-    ["RUC", "20487651239", "Bodega Don Lucho S.R.L.", "Av. Perú 1820, SMP"],
-    ["RUC", "20600987452", "Restaurante La Esquina S.A.C.", "Calle Real 210, Mala"],
+    ["RUC", "20501234568", "Minimarket El Sol E.I.R.L.", "Jr. Huancayo 345, Lima"],
+    ["RUC", "20487651231", "Bodega Don Lucho S.R.L.", "Av. Perú 1820, SMP"],
+    ["RUC", "20600987454", "Restaurante La Esquina S.A.C.", "Calle Real 210, Mala"],
     ["DNI", "45678912", "María Fernández Rojas", "Mz. B Lt. 4, Ate"],
     ["DNI", "71234598", "Carlos Huamán Quispe", "Av. Grau 556, Barranco"],
-    ["RUC", "20555123987", "Hotel Miraflores Plaza S.A.", "Av. Larco 900, Miraflores"],
-    ["RUC", "20433221109", "Cevichería Mar Azul E.I.R.L.", "Av. Costanera 1450, Chorrillos"],
+    ["RUC", "20555123982", "Hotel Miraflores Plaza S.A.", "Av. Larco 900, Miraflores"],
+    ["RUC", "20433221100", "Cevichería Mar Azul E.I.R.L.", "Av. Costanera 1450, Chorrillos"],
     ["DNI", "40987123", "Rosa Díaz Paredes", "Jr. Ica 120, Cercado"],
   ].map(([tipo_doc, num_doc, razon_social, direccion]) => ({
     id: id("cli"), tipo_doc: tipo_doc as Cliente["tipo_doc"], num_doc, razon_social, direccion,
@@ -38,10 +38,10 @@ export function buildSeed() {
 
   const proveedores: Proveedor[] = [
     ["20100055237", "Alicorp S.A.A."], ["20100190797", "Gloria S.A."], ["20330262428", "Molitalia S.A."],
-    ["20100123330", "Costeño Alimentos S.A.C."], ["20512345670", "Distribuidora Norte Chico S.A.C."],
-    ["20512398765", "Transportes y Servicios Ramírez S.A.C."],
+    ["20100123330", "Costeño Alimentos S.A.C."], ["20512345671", "Distribuidora Norte Chico S.A.C."],
+    ["20512398767", "Transportes y Servicios Ramírez S.A.C."],
   ].map(([num_doc, razon_social]) => ({
-    id: id("prv"), tipo_doc: "RUC" as const, num_doc, razon_social, direccion: "Lima, Perú", cuenta_detraccion: num_doc === "20512398765" ? "00-051-123456" : null,
+    id: id("prv"), tipo_doc: "RUC" as const, num_doc, razon_social, direccion: "Lima, Perú", cuenta_detraccion: num_doc === "20512398767" ? "00-051-123456" : null,
     email: "compras@" + razon_social.split(" ")[0].toLowerCase().replace(/\W/g, "") + ".pe", telefono: "(01) " + Math.floor(2000000 + rnd() * 7000000),
     created_at: iso(now),
   }));
@@ -249,10 +249,44 @@ export function buildSeed() {
     ["almacen@nexoerp.pe", "Jorge Quispe", "Almacén"], ["contabilidad@nexoerp.pe", "Ana Lucía Torres", "Contador"], ["nuevo.usuario@gmail.com", "nuevo.usuario", "Pendiente"],
   ].map(([email, nombre, rol]) => ({ id: id("usr"), email, nombre, rol: rol as Perfil["rol"], activo: true, created_at: iso(now) }));
 
+  // Categorías de gasto: las compras de proveedores de mercadería van a inventario; el transporte, a fletes
+  for (const c of compras) c.categoria = c.proveedor_id === transportista.id ? "Transporte y fletes" : "Mercadería";
+  for (const c of compras.filter((x) => x.detraccion && x.detraccion_pagada)) { c.detraccion_constancia = String(41000000 + Math.floor(rnd() * 900000)); c.detraccion_fecha = c.fecha; }
+
+  // Almacenes: el principal tiene todo lo que no se trasladó a la tienda
+  const almacenes: Almacen[] = [
+    { id: "alm-principal", nombre: "Almacén principal", direccion: "Av. Los Próceres 1250, SJL", principal: true, created_at: iso(now) },
+    { id: "alm-tienda", nombre: "Tienda Mala", direccion: "Calle Real 180, Mala", principal: false, created_at: iso(now) },
+  ];
+  const traslados: Traslado[] = [];
+  {
+    const items = productos.filter((p) => p.stock > 40).slice(0, 4).map((p) => ({ producto_id: p.id, codigo: p.codigo, nombre: p.nombre, cantidad: 12 }));
+    for (const it of items) { const p = productos.find((x) => x.id === it.producto_id)!; p.stock_almacenes = { "alm-tienda": it.cantidad }; }
+    const d = new Date(now.getTime() - 6 * 86400000);
+    traslados.push({ id: id("tra"), numero: "TRA-000001", fecha: ymd(d), origen_id: "alm-principal", origen: "Almacén principal", destino_id: "alm-tienda", destino: "Tienda Mala", items, motivo: "Reposición de tienda", created_at: iso(d) });
+  }
+
+  // Órdenes de compra (pedidos a proveedores)
+  const ordenes_compra: OrdenCompra[] = [0, 1, 2].map((i) => {
+    const prov = mercaderia[i];
+    const items = productos.slice(i * 3, i * 3 + 3).map((p) => ({ producto_id: p.id, codigo: p.codigo, nombre: p.nombre, cantidad: 24 + i * 12, precio: p.precio_compra, importe: round2((24 + i * 12) * p.precio_compra) }));
+    const tot = desglose(items.reduce((a, it) => a + it.importe, 0));
+    const d = new Date(now.getTime() - (i * 3 + 2) * 86400000);
+    return { id: id("ped"), numero: "PED-" + String(i + 1).padStart(6, "0"), fecha: ymd(d), fecha_entrega: ymd(new Date(d.getTime() + 5 * 86400000)), proveedor_id: prov.id, proveedor_nombre: prov.razon_social,
+      items, ...tot, estado: (["APROBADA", "PENDIENTE", "RECIBIDA"] as const)[i], observaciones: "Entregar en almacén principal de 8:00 a 16:00.", compra_numero: i === 2 ? compras.find((c) => c.proveedor_id === prov.id)?.numero ?? null : null, created_at: iso(d) };
+  });
+
+  // Un turno de caja cerrado (punto de venta)
+  const ayer = new Date(now.getTime() - 86400000);
+  const cajas: Caja[] = [{ id: id("caj"), usuario: "ventas@nexoerp.pe", apertura: new Date(ayer.setHours(8, 0, 0, 0)).toISOString(), monto_inicial: 200, ventas: 845.6, otros_medios: 312.4,
+    estado: "CERRADA", cierre: new Date(ayer.setHours(18, 30, 0, 0)).toISOString(), esperado: 1045.6, contado: 1045.6, diferencia: 0, created_at: iso(ayer) }];
+  const auditoria: Auditoria[] = [];
+
   const byDesc = <T extends { created_at?: string }>(a: T[]) => [...a].sort((x, y) => (y.created_at ?? "").localeCompare(x.created_at ?? ""));
   return {
     empresa, clientes, proveedores, productos, empleados,
     ventas: byDesc(ventas), compras: byDesc(compras), kardex: byDesc(kardex), finanzas: byDesc(finanzas),
     pagos: byDesc(pagos), planillas: byDesc(planillas), cotizaciones: byDesc(cotizaciones), perfiles,
+    almacenes, traslados, ordenes_compra: byDesc(ordenes_compra), cajas, auditoria,
   };
 }

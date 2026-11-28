@@ -690,3 +690,25 @@ export async function leerFacturas(file: File, rucPropio: string | undefined, on
     omitidas: g.omitidas,
   }));
 }
+
+/**
+ * Guías de remisión citadas en la factura (remitente T001-123, transportista V001-45, o EG01-…),
+ * para conciliar la compra con lo que llegó al almacén. Excluye el número de la propia factura.
+ */
+export function extraerGuias(texto: string, propio?: string | null): string[] {
+  const res = new Set<string>();
+  const re = /\b((?:[TV]\d{3})|(?:EG\d{2})|(?:0{2,3}\d))\s*[-–]\s*0*(\d{1,8})\b/g;
+  for (const linea of texto.split("\n")) {
+    const esLineaGuia = /gu[ií]a|remisi[oó]n|g\.?\s?r\.?/i.test(linea);
+    let m: RegExpExecArray | null;
+    re.lastIndex = 0;
+    while ((m = re.exec(linea))) {
+      const serie = m[1].toUpperCase();
+      if (!/^[TVE]/.test(serie) && !esLineaGuia) continue; // series numéricas (0001-) solo si la línea habla de guía
+      const g = `${serie}-${m[2].padStart(8, "0")}`;
+      if (propio && propio.replace(/[^\dA-Z]/gi, "").endsWith(m[2]) && propio.toUpperCase().startsWith(serie)) continue;
+      res.add(g);
+    }
+  }
+  return [...res].slice(0, 10);
+}

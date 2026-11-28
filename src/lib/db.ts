@@ -11,6 +11,26 @@ import { buildSeed } from "./seed";
  */
 
 const PREFIX = "nexoerp:";
+
+/* ---------------- Historial de cambios (auditoría) ---------------- */
+let usuarioActual = "sistema";
+export function setUsuarioActual(email: string) { usuarioActual = email || "sistema"; }
+const SIN_AUDITAR = new Set<string>(["auditoria", "kardex", "finanzas", "pagos"]); // movimientos derivados: ya quedan en el documento que los origina
+const NOMBRE_TABLA: Record<string, string> = {
+  ventas: "Venta", compras: "Compra", clientes: "Cliente", proveedores: "Proveedor", productos: "Producto", empleados: "Empleado",
+  cotizaciones: "Cotización", planillas: "Planilla", perfiles: "Usuario", empresa: "Empresa", ordenes_compra: "Orden de compra",
+  almacenes: "Almacén", traslados: "Traslado", cajas: "Caja",
+};
+function describir(r: Record<string, unknown> | undefined) {
+  if (!r) return "";
+  return String(r.numero ?? r.razon_social ?? r.nombre ?? r.nombres ?? r.email ?? r.periodo ?? r.id ?? "");
+}
+async function auditar(accion: "CREAR" | "EDITAR" | "ELIMINAR", t: string, id: string, resumen: string) {
+  if (SIN_AUDITAR.has(t)) return;
+  try {
+    await insertSinAuditar("auditoria", { fecha: new Date().toISOString(), usuario: usuarioActual, accion, tabla: NOMBRE_TABLA[t] ?? t, registro_id: id, resumen: resumen.slice(0, 300) });
+  } catch { /* el historial nunca debe bloquear la operación */ }
+}
 const memory: Record<string, unknown[]> = {};
 
 function readLocal<T>(t: TableName): T[] {
@@ -31,14 +51,14 @@ function ensureSeed(force = false) {
   if (seeded && !force) return;
   seeded = true;
   let has = false;
-  try { has = !!localStorage.getItem(PREFIX + "seeded-v3"); } catch { /* */ }
+  try { has = !!localStorage.getItem(PREFIX + "seeded-v5"); } catch { /* */ }
   if (has && !force) return;
   const seed = buildSeed();
   for (const [t, rows] of Object.entries(seed)) {
     memory[t] = rows;
     try { localStorage.setItem(PREFIX + t, JSON.stringify(rows)); } catch { /* */ }
   }
-  try { localStorage.setItem(PREFIX + "seeded-v3", "1"); } catch { /* */ }
+  try { localStorage.setItem(PREFIX + "seeded-v5", "1"); } catch { /* */ }
 }
 
 export function resetDemo() {
@@ -55,7 +75,18 @@ export async function list<K extends TableName>(t: K): Promise<Tables[K][]> {
 }
 
 export async function insert<K extends TableName>(t: K, row: Omit<Tables[K], "id" | "created_at">): Promise<Tables[K]> {
+  const r = await insertSinAuditar(t, row);
+  await auditar("CREAR", t, r.id, describir(r as unknown as Record<string, unknown>));
+  return r;
+}
+
+async function insertSinAuditar<K extends TableName>(t: K, row: Omit<Tables[K], "id" | "created_at">): Promise<Tables[K]> {
   const full = { ...row, id: uid(), created_at: new Date().toISOString() } as Tables[K];
+  if (supabase && t === "auditoria") { // el historial solo lo lee el administrador: se inserta sin devolver la fila
+    const { error } = await supabase.from(t).insert(full as never);
+    if (error) throw error;
+    return full;
+  }
   if (supabase) {
     const { data, error } = await supabase.from(t).insert(full as never).select().single();
     if (error) throw error;
@@ -66,19 +97,30 @@ export async function insert<K extends TableName>(t: K, row: Omit<Tables[K], "id
 }
 
 export async function update<K extends TableName>(t: K, id: string, patch: Partial<Tables[K]>): Promise<void> {
+  let nombre = describir(patch as Record<string, unknown>);
+  if (!nombre && !SIN_AUDITAR.has(t)) { // para el historial: nombre legible del registro (número, razón social...)
+    if (supabase) nombre = describir(((await supabase.from(t).select("*").eq("id", id).maybeSingle()).data ?? undefined) as Record<string, unknown> | undefined);
+    else nombre = describir(readLocal<Record<string, unknown>>(t).find((r) => r.id === id));
+  }
   if (supabase) {
     const { error } = await supabase.from(t).update(patch as never).eq("id", id);
     if (error) throw error;
-    return;
-  }
-  writeLocal(t, readLocal<Tables[K]>(t).map((r) => (r.id === id ? { ...r, ...patch } : r)));
+  } else writeLocal(t, readLocal<Tables[K]>(t).map((r) => (r.id === id ? { ...r, ...patch } : r)));
+  const campos = Object.keys(patch).filter((k) => k !== "stock" && k !== "stock_almacenes");
+  if (campos.length) await auditar("EDITAR", t, id, `${nombre || id}: ${campos.map((k) => `${k} = ${JSON.stringify((patch as Record<string, unknown>)[k])?.slice(0, 40)}`).join(", ")}`);
 }
 
 export async function remove(t: TableName, id: string): Promise<void> {
+  let antes: Record<string, unknown> | undefined;
   if (supabase) {
+    const { data } = await supabase.from(t).select("*").eq("id", id).maybeSingle();
+    antes = data ?? undefined;
     const { error } = await supabase.from(t).delete().eq("id", id);
     if (error) throw error;
-    return;
+  } else {
+    const filas = readLocal<{ id: string }>(t);
+    antes = filas.find((r) => r.id === id) as Record<string, unknown> | undefined;
+    writeLocal(t, filas.filter((r) => r.id !== id));
   }
-  writeLocal(t, readLocal<{ id: string }>(t).filter((r) => r.id !== id));
+  await auditar("ELIMINAR", t, id, describir(antes));
 }

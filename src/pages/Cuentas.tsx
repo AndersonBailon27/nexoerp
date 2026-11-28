@@ -29,11 +29,12 @@ export function CobroModal({ doc, kind, onClose, onDone }: { doc: Doc | null; ki
   const [fecha, setFecha] = useState(today());
   const [busy, setBusy] = useState(false);
   const [esDet, setEsDet] = useState(false);
+  const [constancia, setConstancia] = useState("");
   const compra = kind === "compra" ? (doc as Compra | null) : null;
   const detPend = compra?.detraccion && !compra.detraccion_pagada ? compra.detraccion : 0;
   useEffect(() => {
     if (!doc) return;
-    setFecha(today()); setEsDet(false);
+    setFecha(today()); setEsDet(false); setConstancia("");
     setMonto(round2(saldoDe(doc) - detPend));
   }, [doc]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!doc) return null;
@@ -43,7 +44,7 @@ export function CobroModal({ doc, kind, onClose, onDone }: { doc: Doc | null; ki
     setBusy(true);
     try {
       if (kind === "venta") await registrarCobro(doc as Venta, Number(monto), metodo, fecha);
-      else await registrarPagoProveedor(doc as Compra, Number(monto), esDet ? "Depósito Banco de la Nación" : metodo, fecha, esDet);
+      else await registrarPagoProveedor(doc as Compra, Number(monto), esDet ? "Depósito Banco de la Nación" : metodo, fecha, esDet, constancia.trim());
       toast(kind === "venta" ? "Cobro registrado" : "Pago registrado");
       onDone();
     } catch (e) { toast(e instanceof Error ? e.message : "Error", "error"); }
@@ -78,6 +79,7 @@ export function CobroModal({ doc, kind, onClose, onDone }: { doc: Doc | null; ki
           {esDet && " Este pago se registrará como depósito de detracción."}
         </p>
       )}
+      {esDet && <Field label="N.° de constancia de depósito (Banco de la Nación)" className="mt-3"><input className="input" placeholder="Ej. 41234567" value={constancia} onChange={(e) => setConstancia(e.target.value)} /></Field>}
     </Modal>
   );
 }

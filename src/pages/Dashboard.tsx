@@ -1,5 +1,6 @@
 import { Link } from "react-router-dom";
-import { AlertTriangle, ArrowDownRight, ArrowUpRight, Boxes, HandCoins, Receipt, ShoppingCart, Wallet } from "lucide-react";
+import { AlertTriangle, ArrowDownRight, ArrowUpRight, BellRing, Boxes, CheckCircle2, ChevronRight, HandCoins, Receipt, ShoppingCart, Wallet } from "lucide-react";
+import type { ReactNode } from "react";
 import { saldoDe } from "../lib/ops";
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Badge, PageHeader, Spinner, StatCard } from "../components/ui";
@@ -25,6 +26,9 @@ export default function Dashboard() {
   const compras = useTable("compras");
   const productos = useTable("productos");
   const finanzas = useTable("finanzas");
+  const cotizaciones = useTable("cotizaciones");
+  const ordenes = useTable("ordenes_compra");
+  const cajas = useTable("cajas");
 
   if (ventas.loading || productos.loading || finanzas.loading || compras.loading) return <Spinner />;
 
@@ -55,6 +59,36 @@ export default function Dashboard() {
   emitidas.filter((v) => v.fecha.startsWith(mes) || v.fecha.startsWith(mesAnt)).forEach((v) => v.items.forEach((i) => top.set(i.nombre, (top.get(i.nombre) ?? 0) + i.importe)));
   const topData = [...top.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([nombre, total]) => ({ nombre: nombre.length > 24 ? nombre.slice(0, 23) + "…" : nombre, total: Math.round(total) }));
 
+  // Alertas: lo que requiere atención hoy
+  const en = (d: number) => new Date(Date.now() + d * 86400000).toISOString().slice(0, 10);
+  const hoy = today();
+  const porPagar = compras.rows.filter((c) => c.estado === "REGISTRADA" && saldoDe(c) > 0 && c.vencimiento);
+  const pagoVencido = porPagar.filter((c) => c.vencimiento! < hoy);
+  const pagoPronto = porPagar.filter((c) => c.vencimiento! >= hoy && c.vencimiento! <= en(7));
+  const cobroVencido = ventas.rows.filter((v) => saldoDe(v) > 0 && (v.vencimiento ?? "9999") < hoy);
+  const detPend = compras.rows.filter((c) => c.estado === "REGISTRADA" && (c.detraccion ?? 0) > 0 && !c.detraccion_pagada);
+  const cotVence = cotizaciones.rows.filter((c) => c.estado === "PENDIENTE" && c.validez >= hoy && c.validez <= en(3));
+  const pedAprobar = ordenes.rows.filter((o) => o.estado === "PENDIENTE");
+  const pedAtrasado = ordenes.rows.filter((o) => o.estado === "APROBADA" && o.fecha_entrega && o.fecha_entrega < hoy);
+  const cajaVieja = cajas.rows.filter((c) => c.estado === "ABIERTA" && c.apertura.slice(0, 10) < hoy);
+  const suma = (a: { total: number }[], f: (x: never) => number = saldoDe as never) => a.reduce((s, x) => s + f(x as never), 0);
+  const alertas: { ruta: string; tono: "red" | "amber" | "blue"; texto: ReactNode }[] = [
+    pagoVencido.length && { ruta: "/cuentas", tono: "red" as const, texto: <><b>{pagoVencido.length}</b> factura(s) de proveedores vencidas por {fmtMoney(suma(pagoVencido))}</> },
+    pagoPronto.length && { ruta: "/cuentas", tono: "amber" as const, texto: <><b>{pagoPronto.length}</b> factura(s) por pagar vencen en los próximos 7 días ({fmtMoney(suma(pagoPronto))})</> },
+    cobroVencido.length && { ruta: "/cuentas", tono: "red" as const, texto: <><b>{cobroVencido.length}</b> cobro(s) a clientes vencidos por {fmtMoney(suma(cobroVencido))}</> },
+    detPend.length && { ruta: "/detracciones", tono: "amber" as const, texto: <><b>{detPend.length}</b> detracción(es) por depositar en el Banco de la Nación ({fmtMoney(detPend.reduce((a, c) => a + (c.detraccion ?? 0), 0))})</> },
+    bajos.length && { ruta: "/productos", tono: "amber" as const, texto: <><b>{bajos.length}</b> producto(s) en o bajo el stock mínimo</> },
+    cotVence.length && { ruta: "/cotizaciones", tono: "blue" as const, texto: <><b>{cotVence.length}</b> cotización(es) pendientes vencen en 3 días: buen momento para llamar al cliente</> },
+    pedAprobar.length && { ruta: "/ordenes", tono: "blue" as const, texto: <><b>{pedAprobar.length}</b> pedido(s) a proveedores esperan aprobación</> },
+    pedAtrasado.length && { ruta: "/ordenes", tono: "red" as const, texto: <><b>{pedAtrasado.length}</b> pedido(s) aprobados con la entrega atrasada</> },
+    cajaVieja.length && { ruta: "/pos", tono: "amber" as const, texto: <><b>{cajaVieja.length}</b> caja(s) quedaron abiertas desde un día anterior</> },
+  ].filter((a): a is { ruta: string; tono: "red" | "amber" | "blue"; texto: JSX.Element } => !!a && puede(user?.rol, a.ruta));
+
+  const porCliente = new Map<string, number>();
+  emitidas.filter((v) => v.fecha >= en(-90) && v.cliente_nombre !== "Clientes varios").forEach((v) => porCliente.set(v.cliente_nombre, (porCliente.get(v.cliente_nombre) ?? 0) + v.total));
+  const topClientes = [...porCliente.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5);
+  const maxCli = topClientes[0]?.[1] ?? 1;
+
   const saludo = now.getHours() < 12 ? "Buenos días" : now.getHours() < 19 ? "Buenas tardes" : "Buenas noches";
 
   return (
@@ -70,6 +104,31 @@ export default function Dashboard() {
         <StatCard label="Por cobrar a clientes" value={fmtMoney(porCobrar)} icon={<HandCoins className="h-4 w-4" />} tone={vencido ? "amber" : "brand"} hint={vencido ? <Link to="/cuentas" className="font-medium text-red-600 hover:underline">{fmtMoney(vencido)} vencido</Link> : `Compras del mes: ${fmtMoney(comprasMes)}`} />
         <StatCard label="Flujo de caja del mes" value={fmtMoney(ing - egr)} icon={<Wallet className="h-4 w-4" />} tone={ing - egr >= 0 ? "green" : "red"} hint={`Ingresos ${fmtMoney(ing)} · Egresos ${fmtMoney(egr)}`} />
         <StatCard label="Alertas de stock" value={String(bajos.length)} icon={<AlertTriangle className="h-4 w-4" />} tone={bajos.length ? "amber" : "green"} hint={`${productos.rows.length} productos en catálogo`} />
+      </div>
+
+      <div className="mt-6 grid gap-6 xl:grid-cols-3">
+        <div className="card p-5 xl:col-span-2">
+          <div className="mb-3 flex items-center gap-2"><BellRing className="h-4 w-4 text-brand-600" /><h3 className="font-semibold">Requiere tu atención</h3>{alertas.length > 0 && <Badge tone="amber">{alertas.length}</Badge>}</div>
+          {alertas.length === 0 ? <p className="flex items-center gap-2 py-6 text-sm text-emerald-600"><CheckCircle2 className="h-4 w-4" /> Todo al día: no hay pendientes urgentes.</p> : (
+            <ul className="divide-y divide-slate-100 dark:divide-slate-800">
+              {alertas.map((a, k) => (
+                <li key={k}><Link to={a.ruta} className="flex items-center gap-3 py-2.5 text-sm hover:text-brand-700 dark:hover:text-brand-300">
+                  <span className={`h-2 w-2 shrink-0 rounded-full ${a.tono === "red" ? "bg-red-500" : a.tono === "amber" ? "bg-amber-500" : "bg-brand-500"}`} />
+                  <span className="flex-1">{a.texto}</span><ChevronRight className="h-4 w-4 text-slate-400" />
+                </Link></li>
+              ))}
+            </ul>
+          )}
+        </div>
+        <div className="card p-5">
+          <h3 className="font-semibold">Mejores clientes</h3>
+          <p className="mb-4 text-xs text-slate-500">Últimos 90 días</p>
+          {topClientes.length === 0 ? <p className="py-6 text-center text-sm text-slate-400">Sin ventas identificadas</p> : (
+            <ul className="space-y-3">{topClientes.map(([n, t]) => (
+              <li key={n}><div className="flex justify-between text-sm"><span className="truncate pr-2">{n}</span><span className="font-medium tabular-nums">{fmtMoney(t)}</span></div>
+                <div className="mt-1 h-1.5 rounded-full bg-slate-100 dark:bg-slate-800"><div className="h-full rounded-full bg-brand-600" style={{ width: `${(t / maxCli) * 100}%` }} /></div></li>))}</ul>
+          )}
+        </div>
       </div>
 
       <div className="mt-6 grid gap-6 xl:grid-cols-3">

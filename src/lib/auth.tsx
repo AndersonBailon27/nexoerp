@@ -21,9 +21,9 @@ export const DEMO_USERS = ["admin@nexoerp.pe", "ventas@nexoerp.pe", "almacen@nex
 /** Qué módulos ve cada rol (las rutas coinciden con el menú). */
 export const PERMISOS: Record<Rol, string[]> = {
   Administrador: ["*"],
-  Vendedor: ["/", "/ventas", "/cotizaciones", "/clientes", "/cuentas", "/productos", "/kardex"],
-  "Almacén": ["/", "/compras", "/proveedores", "/productos", "/kardex"],
-  Contador: ["/", "/ventas", "/compras", "/finanzas", "/cuentas", "/reportes", "/empleados", "/planillas"],
+  Vendedor: ["/", "/pos", "/ventas", "/cotizaciones", "/clientes", "/cuentas", "/productos", "/kardex"],
+  "Almacén": ["/", "/compras", "/ordenes", "/proveedores", "/productos", "/almacenes", "/kardex"],
+  Contador: ["/", "/ventas", "/compras", "/detracciones", "/finanzas", "/cuentas", "/contabilidad", "/reportes", "/empleados", "/planillas"],
   Pendiente: [],
 };
 export const puede = (rol: Rol | undefined, ruta: string) => !!rol && (PERMISOS[rol].includes("*") || PERMISOS[rol].includes(ruta));
@@ -33,6 +33,7 @@ const toUser = (p: Perfil): User => ({ email: p.email, nombre: p.nombre || p.ema
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
+  useEffect(() => { db.setUsuarioActual(user?.email ?? "sistema"); }, [user]);
 
   /** En la nube, crea (si no existe) y lee el perfil del usuario. El primer usuario es Administrador. */
   const cargarPerfil = useCallback(async () => {

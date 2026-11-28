@@ -20,6 +20,7 @@ export interface Producto extends Base {
   precio_venta: number;
   stock: number;
   stock_minimo: number;
+  stock_almacenes?: Record<string, number> | null; // stock por almacén (id → cantidad)
 }
 
 export interface Item { producto_id: string; codigo: string; nombre: string; cantidad: number; precio: number; importe: number }
@@ -62,6 +63,12 @@ export interface Compra extends Base {
   detraccion_pct?: number | null;
   detraccion_codigo?: string | null;
   detraccion_pagada?: boolean;
+  detraccion_constancia?: string | null; // N.° de constancia de depósito del Banco de la Nación
+  detraccion_fecha?: string | null;
+  categoria?: string | null; // clasificación del gasto (Mercadería, Transporte, Vigilancia...)
+  archivo?: string | null; // ruta del PDF/imagen original guardado
+  guias?: string[] | null; // guías de remisión relacionadas
+  orden_id?: string | null; // orden de compra que atiende
 }
 
 export interface Kardex extends Base {
@@ -153,6 +160,56 @@ export interface Planilla extends Base {
   estado: "CALCULADA" | "PAGADA";
 }
 
+export interface OrdenCompra extends Base {
+  numero: string;
+  fecha: string;
+  fecha_entrega: string;
+  proveedor_id: string;
+  proveedor_nombre: string;
+  items: Item[];
+  subtotal: number;
+  igv: number;
+  total: number;
+  estado: "PENDIENTE" | "APROBADA" | "RECIBIDA" | "ANULADA";
+  observaciones: string;
+  compra_numero?: string | null;
+}
+
+export interface Almacen extends Base { nombre: string; direccion: string; principal: boolean }
+
+export interface Traslado extends Base {
+  numero: string;
+  fecha: string;
+  origen_id: string;
+  origen: string;
+  destino_id: string;
+  destino: string;
+  items: { producto_id: string; codigo: string; nombre: string; cantidad: number }[];
+  motivo: string;
+}
+
+export interface Caja extends Base {
+  usuario: string;
+  apertura: string; // fecha y hora
+  monto_inicial: number;
+  cierre?: string | null;
+  ventas: number; // total vendido en efectivo durante el turno
+  otros_medios: number; // Yape, tarjeta, etc.
+  esperado?: number | null;
+  contado?: number | null;
+  diferencia?: number | null;
+  estado: "ABIERTA" | "CERRADA";
+}
+
+export interface Auditoria extends Base {
+  fecha: string;
+  usuario: string;
+  accion: "CREAR" | "EDITAR" | "ELIMINAR";
+  tabla: string;
+  registro_id: string;
+  resumen: string;
+}
+
 export type Rol = "Administrador" | "Vendedor" | "Almacén" | "Contador" | "Pendiente";
 export interface Perfil extends Base {
   email: string;
@@ -183,5 +240,10 @@ export interface Tables {
   cotizaciones: Cotizacion;
   planillas: Planilla;
   perfiles: Perfil;
+  ordenes_compra: OrdenCompra;
+  almacenes: Almacen;
+  traslados: Traslado;
+  cajas: Caja;
+  auditoria: Auditoria;
 }
 export type TableName = keyof Tables;

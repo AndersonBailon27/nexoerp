@@ -1,5 +1,7 @@
-import { useRef, useState } from "react";
-import { CheckCircle2, FileSearch, Minus, Plus, ScanLine, Trash2, TriangleAlert } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { urlArchivo } from "../lib/archivos";
+import { Modal } from "./ui";
+import { Camera, CheckCircle2, FileSearch, Minus, Plus, ScanLine, Trash2, TriangleAlert } from "lucide-react";
 import type { DatosFactura, ItemLeido } from "../lib/ocr";
 import type { Producto } from "../lib/types";
 import { fmtMoney } from "../lib/utils";
@@ -162,20 +164,22 @@ export function ResumenLectura({ d, sumaLineas }: { d: DatosFactura; sumaLineas:
   );
 }
 
-export function ZonaSubida({ onFile, progreso, compacto }: { onFile: (f: File) => void; progreso: { msg: string; pct: number } | null; compacto?: boolean }) {
+export function ZonaSubida({ onFiles, progreso, compacto }: { onFiles: (f: File[]) => void; progreso: { msg: string; pct: number } | null; compacto?: boolean }) {
   const [over, setOver] = useState(false);
   const archivo = useRef<HTMLInputElement>(null);
+  const camara = useRef<HTMLInputElement>(null);
+  const onFile = (f: File) => onFiles([f]);
   const abrir = () => { if (!progreso) archivo.current?.click(); };
   return (
     <div
       role="button" tabIndex={0} onClick={abrir} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); abrir(); } }}
       onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
-      onDrop={(e) => { e.preventDefault(); setOver(false); const f = e.dataTransfer.files?.[0]; if (f) onFile(f); }}
+      onDrop={(e) => { e.preventDefault(); setOver(false); const fs = [...(e.dataTransfer.files ?? [])]; if (fs.length) onFiles(fs); }}
       className={`flex cursor-pointer flex-col gap-3 rounded-lg border-2 border-dashed p-4 transition sm:flex-row sm:items-center ${over ? "border-brand-500 bg-brand-50 dark:bg-brand-500/10" : "border-brand-300 bg-brand-50/40 dark:border-brand-500/40 dark:bg-brand-500/5"} ${progreso ? "pointer-events-none" : ""}`}>
       <ScanLine className="h-8 w-8 shrink-0 text-brand-600" />
       <div className="flex-1 text-sm">
         <p className="font-medium">{compacto ? "Cambiar factura" : "Lee la factura del proveedor"} <span className="ml-1 rounded bg-brand-100 px-1.5 py-0.5 text-[10px] font-semibold text-brand-700 dark:bg-brand-500/20 dark:text-brand-200">Lector v3</span></p>
-        {!compacto && <p className="text-slate-500">Arrastra aquí el PDF o la foto, o haz clic. Se llenan solos el proveedor, los productos, el IGV, el total y la detracción. Si el PDF trae 2 o más facturas, se separan solas.</p>}
+        {!compacto && <p className="text-slate-500">Arrastra aquí uno o varios PDF o fotos, o haz clic. Se llenan solos el proveedor, los productos, el IGV, el total y la detracción. Si un PDF trae 2 o más facturas, se separan solas y quedan en una bandeja para registrarlas una tras otra.</p>}
         {!compacto && !progreso && (
           <select className="mt-2 rounded-md border border-slate-200 bg-transparent px-2 py-1 text-xs text-slate-500 dark:border-slate-700" value=""
             onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}
@@ -193,9 +197,37 @@ export function ZonaSubida({ onFile, progreso, compacto }: { onFile: (f: File) =
           <div className="mt-2"><div className="h-1.5 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700"><div className="h-full bg-brand-600 transition-all" style={{ width: `${progreso.pct}%` }} /></div><p className="mt-1 text-xs text-slate-500">{progreso.msg}</p></div>
         )}
       </div>
-      <button type="button" className="btn-primary" onClick={(e) => { e.stopPropagation(); abrir(); }} disabled={!!progreso}>{progreso ? "Leyendo..." : "Subir factura"}</button>
-      <input ref={archivo} type="file" accept="image/*,application/pdf" className="hidden" onClick={(e) => e.stopPropagation()}
+      <div className="flex shrink-0 gap-2">
+        <button type="button" className="btn-outline sm:hidden" onClick={(e) => { e.stopPropagation(); if (!progreso) camara.current?.click(); }} disabled={!!progreso}><Camera className="h-4 w-4" /> Tomar foto</button>
+        <button type="button" className="btn-primary" onClick={(e) => { e.stopPropagation(); abrir(); }} disabled={!!progreso}>{progreso ? "Leyendo..." : compacto ? "Subir otras" : "Subir facturas"}</button>
+      </div>
+      <input ref={archivo} type="file" multiple accept="image/*,application/pdf" className="hidden" onClick={(e) => e.stopPropagation()}
+        onChange={(e) => { const fs = [...(e.target.files ?? [])]; if (fs.length) onFiles(fs); e.target.value = ""; }} />
+      <input ref={camara} type="file" accept="image/*" capture="environment" className="hidden" onClick={(e) => e.stopPropagation()}
         onChange={(e) => { const f = e.target.files?.[0]; if (f) onFile(f); e.target.value = ""; }} />
     </div>
+  );
+}
+
+/** Muestra el PDF o la imagen original guardada en el archivo digital. */
+export function ArchivoModal({ ref_, titulo, onClose }: { ref_: string | null; titulo: string; onClose: () => void }) {
+  const [url, setUrl] = useState<string | null>(null);
+  const [error, setError] = useState(false);
+  useEffect(() => {
+    setUrl(null); setError(false);
+    if (!ref_) return;
+    let vivo = true, creado: string | null = null;
+    urlArchivo(ref_).then((u) => { if (!vivo) return; creado = u; if (u) setUrl(u); else setError(true); });
+    return () => { vivo = false; if (creado?.startsWith("blob:")) URL.revokeObjectURL(creado); };
+  }, [ref_]);
+  const esImagen = /\.(png|jpe?g|webp|gif|bmp|heic)$/i.test(ref_ ?? "");
+  return (
+    <Modal open={!!ref_} onClose={onClose} title={titulo} size="xl"
+      footer={url ? <><a className="btn-outline" href={url} target="_blank" rel="noreferrer">Abrir en otra pestaña</a><a className="btn-primary" href={url} download={titulo.replace(/[^\w.-]+/g, "_") + (esImagen ? "" : ".pdf")}>Descargar</a></> : undefined}>
+      {error ? <p className="py-10 text-center text-sm text-slate-500">No se encontró el archivo original (en modo demo se guarda solo en este navegador).</p>
+        : !url ? <p className="py-10 text-center text-sm text-slate-500">Cargando archivo...</p>
+        : esImagen ? <img src={url} alt={titulo} className="mx-auto max-h-[75vh]" />
+        : <iframe src={url} title={titulo} className="h-[75vh] w-full rounded-lg border border-slate-200 dark:border-slate-800" />}
+    </Modal>
   );
 }

@@ -1,7 +1,7 @@
 import { ReactNode, useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import {
-  BarChart3, Boxes, Building2, Calculator, ClipboardList, Cloud, FileText, HandCoins, HardDrive, LayoutDashboard, LogOut, Menu, Moon, Receipt,
+  ArrowRightLeft, Download, BarChart3, BookOpen, Boxes, ClipboardCheck, History, Landmark, Store, Building2, Calculator, ClipboardList, Cloud, FileText, HandCoins, HardDrive, LayoutDashboard, LogOut, Menu, Moon, Receipt,
   Settings, ShieldCheck, ShoppingCart, Sun, Truck, UserCog, Users, Wallet, X,
 } from "lucide-react";
 import { puede, useAuth } from "../lib/auth";
@@ -11,21 +11,26 @@ import { cn } from "../lib/utils";
 const nav: { group: string; items: { to: string; label: string; icon: ReactNode }[] }[] = [
   { group: "General", items: [{ to: "/", label: "Panel principal", icon: <LayoutDashboard className="h-4 w-4" /> }] },
   { group: "Comercial", items: [
+    { to: "/pos", label: "Punto de venta", icon: <Store className="h-4 w-4" /> },
     { to: "/ventas", label: "Ventas", icon: <Receipt className="h-4 w-4" /> },
     { to: "/cotizaciones", label: "Cotizaciones", icon: <FileText className="h-4 w-4" /> },
     { to: "/clientes", label: "Clientes", icon: <Users className="h-4 w-4" /> },
   ] },
   { group: "Abastecimiento", items: [
     { to: "/compras", label: "Compras", icon: <ShoppingCart className="h-4 w-4" /> },
+    { to: "/ordenes", label: "Órdenes de compra", icon: <ClipboardCheck className="h-4 w-4" /> },
     { to: "/proveedores", label: "Proveedores", icon: <Truck className="h-4 w-4" /> },
   ] },
   { group: "Logística", items: [
     { to: "/productos", label: "Productos", icon: <Boxes className="h-4 w-4" /> },
+    { to: "/almacenes", label: "Almacenes", icon: <ArrowRightLeft className="h-4 w-4" /> },
     { to: "/kardex", label: "Kardex", icon: <ClipboardList className="h-4 w-4" /> },
   ] },
   { group: "Finanzas", items: [
     { to: "/finanzas", label: "Flujo de caja", icon: <Wallet className="h-4 w-4" /> },
     { to: "/cuentas", label: "Cobrar y pagar", icon: <HandCoins className="h-4 w-4" /> },
+    { to: "/detracciones", label: "Detracciones", icon: <Landmark className="h-4 w-4" /> },
+    { to: "/contabilidad", label: "Contabilidad", icon: <BookOpen className="h-4 w-4" /> },
     { to: "/reportes", label: "Reportes", icon: <BarChart3 className="h-4 w-4" /> },
   ] },
   { group: "Personal", items: [
@@ -34,6 +39,7 @@ const nav: { group: string; items: { to: string; label: string; icon: ReactNode 
   ] },
   { group: "Sistema", items: [
     { to: "/usuarios", label: "Usuarios y roles", icon: <ShieldCheck className="h-4 w-4" /> },
+    { to: "/auditoria", label: "Historial de cambios", icon: <History className="h-4 w-4" /> },
     { to: "/configuracion", label: "Configuración", icon: <Settings className="h-4 w-4" /> },
   ] },
 ];
@@ -47,7 +53,21 @@ function useDark() {
   return [dark, setDark] as const;
 }
 
+type PromptInstalar = Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> };
+function useInstalar() {
+  const [ev, setEv] = useState<PromptInstalar | null>(null);
+  useEffect(() => {
+    const h = (e: Event) => { e.preventDefault(); setEv(e as PromptInstalar); };
+    const ok = () => setEv(null);
+    window.addEventListener("beforeinstallprompt", h);
+    window.addEventListener("appinstalled", ok);
+    return () => { window.removeEventListener("beforeinstallprompt", h); window.removeEventListener("appinstalled", ok); };
+  }, []);
+  return ev ? async () => { await ev.prompt(); await ev.userChoice; setEv(null); } : null;
+}
+
 export function Layout() {
+  const instalar = useInstalar();
   const { user, logout } = useAuth();
   const [dark, setDark] = useDark();
   const [mobile, setMobile] = useState(false);
@@ -104,6 +124,7 @@ export function Layout() {
         <header className="no-print sticky top-0 z-20 flex h-16 items-center gap-3 border-b border-slate-200 bg-white/80 px-4 backdrop-blur sm:px-6 dark:border-slate-800 dark:bg-slate-950/80">
           <button className="btn-ghost p-2 lg:hidden" onClick={() => setMobile(true)} aria-label="Abrir menú"><Menu className="h-5 w-5" /></button>
           <div className="flex-1" />
+          {instalar && <button className="btn-outline py-1.5 text-xs" onClick={instalar} title="Instalar NexoERP como aplicación"><Download className="h-4 w-4" /> Instalar app</button>}
           <button className="btn-ghost p-2" onClick={() => setDark(!dark)} title="Cambiar tema" aria-label="Cambiar tema">{dark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}</button>
           <div className="flex items-center gap-3 border-l border-slate-200 pl-3 dark:border-slate-800">
             <div className="flex h-8 w-8 items-center justify-center rounded-full bg-brand-100 text-sm font-semibold text-brand-700 dark:bg-brand-500/20 dark:text-brand-200">

@@ -6,11 +6,13 @@ import { ajustarStock } from "../lib/ops";
 import type { Cliente, Empleado, Producto } from "../lib/types";
 import { fmtDate, fmtMoney, fmtNum } from "../lib/utils";
 import { PARAMS, SISTEMAS } from "../lib/planilla";
+import { rucValido } from "../lib/utils";
 
 const docValid = (d: Record<string, unknown>) => {
   const n = String(d.num_doc);
   if (d.tipo_doc === "DNI" && !/^\d{8}$/.test(n)) return "El DNI debe tener 8 dígitos";
   if (d.tipo_doc === "RUC" && !/^(10|15|17|20)\d{9}$/.test(n)) return "El RUC debe tener 11 dígitos y empezar con 10, 15, 17 o 20";
+  if (d.tipo_doc === "RUC" && !rucValido(n)) return "El RUC no es válido: el dígito verificador no coincide (revisa que esté bien escrito)";
   return null;
 };
 const unico = (key: string, label: string) => (d: Record<string, unknown>, rows: Record<string, unknown>[], id?: string) =>

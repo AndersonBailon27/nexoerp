@@ -41,3 +41,23 @@ export function exportCSV(filename: string, rows: Record<string, unknown>[], col
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
+
+/** Valida el RUC con su dígito verificador (módulo 11 de SUNAT). */
+export function rucValido(ruc: string): boolean {
+  if (!/^(10|15|16|17|20)\d{9}$/.test(ruc)) return false;
+  const pesos = [5, 4, 3, 2, 7, 6, 5, 4, 3, 2];
+  const suma = pesos.reduce((a, p, i) => a + p * Number(ruc[i]), 0);
+  const r = 11 - (suma % 11);
+  const dv = r === 10 ? 0 : r === 11 ? 1 : r;
+  return dv === Number(ruc[10]);
+}
+
+/** Descarga un archivo de texto (por ejemplo, los libros electrónicos PLE). */
+export function descargarTexto(nombre: string, contenido: string) {
+  const blob = new Blob([contenido], { type: "text/plain;charset=utf-8" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = nombre;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}

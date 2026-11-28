@@ -1,5 +1,5 @@
 import * as db from "./db";
-import type { Compra, Cotizacion, Empleado, Item, Planilla, Producto, Venta } from "./types";
+import type { Almacen, Caja, Compra, Cotizacion, Empleado, Item, OrdenCompra, Planilla, Producto, Traslado, Venta } from "./types";
 import { desglose, round2, today } from "./utils";
 import { calcular, semestre, totales } from "./planilla";
 
@@ -65,7 +65,7 @@ export async function registrarCompra(data: Omit<Compra, "id" | "numero" | "subt
   }
   if (!credito) {
     const det = round2(data.detraccion ?? 0);
-    await db.insert("finanzas", { fecha: data.fecha, tipo: "EGRESO", categoria: "Compras", descripcion: `Compra a ${data.proveedor_nombre}${det ? " (neto)" : ""}`, monto: round2(tot.total - det), referencia: numero });
+    await db.insert("finanzas", { fecha: data.fecha, tipo: "EGRESO", categoria: categoriaFinanzas(data.categoria), descripcion: `Compra a ${data.proveedor_nombre}${det ? " (neto)" : ""}`, monto: round2(tot.total - det), referencia: numero });
     if (det) {
       await db.insert("finanzas", { fecha: data.fecha, tipo: "EGRESO", categoria: "Detracciones", descripcion: `Detracción ${data.detraccion_pct ?? ""}% · ${data.documento || numero} · ${data.proveedor_nombre}`, monto: det, referencia: numero });
       await db.update("compras", compra.id, { detraccion_pagada: true });
@@ -113,15 +113,18 @@ export async function registrarCobro(v: Venta, monto: number, metodo: string, fe
   await db.insert("finanzas", { fecha, tipo: "INGRESO", categoria: "Cobranzas", descripcion: `Cobro de ${v.numero} · ${v.cliente_nombre}`, monto: round2(monto), referencia: v.numero });
 }
 
-export async function registrarPagoProveedor(c: Compra, monto: number, metodo: string, fecha = today(), esDetraccion = false) {
+/** Categoría con la que la compra aparece en el flujo de caja. */
+export const categoriaFinanzas = (cat?: string | null) => (!cat || cat === "Mercadería" ? "Compras" : cat);
+
+export async function registrarPagoProveedor(c: Compra, monto: number, metodo: string, fecha = today(), esDetraccion = false, constancia = "") {
   const saldo = saldoDe(c);
   if (monto <= 0 || monto > saldo + 0.001) throw new Error(`El monto debe estar entre S/ 0.01 y el saldo (S/ ${saldo.toFixed(2)})`);
   if (esDetraccion && c.detraccion_pagada) throw new Error("La detracción de esta compra ya fue depositada");
   await db.insert("pagos", { fecha, tipo: "PAGO", documento_id: c.id, documento_numero: c.numero, tercero: esDetraccion ? `Detracción · ${c.proveedor_nombre}` : c.proveedor_nombre, monto: round2(monto), metodo });
-  await db.update("compras", c.id, { pagado: round2(pagadoDe(c) + monto), ...(esDetraccion ? { detraccion_pagada: true } : {}) });
+  await db.update("compras", c.id, { pagado: round2(pagadoDe(c) + monto), ...(esDetraccion ? { detraccion_pagada: true, detraccion_constancia: constancia || null, detraccion_fecha: fecha } : {}) });
   await db.insert("finanzas", esDetraccion
     ? { fecha, tipo: "EGRESO", categoria: "Detracciones", descripcion: `Detracción de ${c.documento || c.numero} · ${c.proveedor_nombre}`, monto: round2(monto), referencia: c.numero }
-    : { fecha, tipo: "EGRESO", categoria: "Pago a proveedores", descripcion: `Pago de ${c.numero} · ${c.proveedor_nombre}`, monto: round2(monto), referencia: c.numero });
+    : { fecha, tipo: "EGRESO", categoria: categoriaFinanzas(c.categoria) === "Compras" ? "Pago a proveedores" : categoriaFinanzas(c.categoria), descripcion: `Pago de ${c.numero} · ${c.proveedor_nombre}`, monto: round2(monto), referencia: c.numero });
 }
 
 /* ---------------- Cotizaciones ---------------- */
@@ -174,7 +177,7 @@ const mismoDoc = (a: string, b: string) => {
  * Registra una nota de crédito del proveedor. Si la factura que modifica tiene saldo pendiente,
  * se descuenta de la deuda; lo que sobre queda como saldo a favor. Aparece en Compras con monto negativo.
  */
-export async function registrarNotaCredito(d: { proveedor_id: string; proveedor_nombre: string; numero: string; referencia: string; fecha: string; total: number; motivo: string }) {
+export async function registrarNotaCredito(d: { proveedor_id: string; proveedor_nombre: string; numero: string; referencia: string; fecha: string; total: number; motivo: string; archivo?: string | null }) {
   const compras = await db.list("compras");
   if (compras.some((c) => c.proveedor_id === d.proveedor_id && mismoDoc(c.documento, d.numero))) throw new Error(`La nota de crédito ${d.numero} ya fue registrada`);
   const delProveedor = compras.filter((c) => c.proveedor_id === d.proveedor_id && c.estado === "REGISTRADA" && c.total > 0);
@@ -187,7 +190,7 @@ export async function registrarNotaCredito(d: { proveedor_id: string; proveedor_
   const nc = await db.insert("compras", {
     numero, fecha: d.fecha, proveedor_id: d.proveedor_id, proveedor_nombre: d.proveedor_nombre, documento: d.numero,
     items: [{ producto_id: "", codigo: "NC", nombre: `Nota de crédito${d.referencia ? ` a ${d.referencia}` : ""}: ${d.motivo}`, cantidad: 1, precio: -tot.total, importe: -tot.total }],
-    subtotal: -tot.subtotal, igv: -tot.igv, total: -tot.total, estado: "REGISTRADA", condicion: "CONTADO", vencimiento: null, pagado: -tot.total,
+    subtotal: -tot.subtotal, igv: -tot.igv, total: -tot.total, estado: "REGISTRADA", condicion: "CONTADO", vencimiento: null, pagado: -tot.total, archivo: d.archivo ?? null, categoria: "Notas de crédito",
   });
   let aplicado = 0;
   if (factura && saldoDe(factura) > 0) {
@@ -198,4 +201,115 @@ export async function registrarNotaCredito(d: { proveedor_id: string; proveedor_
   const sobra = round2(d.total - aplicado);
   if (sobra > 0) await db.insert("finanzas", { fecha: d.fecha, tipo: "INGRESO", categoria: "Notas de crédito", descripcion: `Nota de crédito ${d.numero} · ${d.proveedor_nombre}${d.referencia ? ` (modifica ${d.referencia})` : ""}`, monto: sobra, referencia: numero });
   return { nc, aplicado, factura };
+}
+
+/* ---------------- Clasificación automática de gastos ---------------- */
+
+export const CATEGORIAS_GASTO = [
+  "Mercadería", "Transporte y fletes", "Gestión de residuos", "Vigilancia y seguridad", "Alquiler", "Servicios básicos", "Mantenimiento",
+  "Servicios profesionales", "Combustible", "Útiles y suministros", "Marketing", "Otros servicios",
+];
+const REGLAS: [RegExp, string][] = [
+  [/residuo|reciclaj|desecho/i, "Gestión de residuos"],
+  [/transport|flete|carga|traslado|courier|env[ií]o/i, "Transporte y fletes"],
+  [/vigilan|seguridad|resguardo|custodia|guardian/i, "Vigilancia y seguridad"],
+  [/alquiler|arrendamiento|arriendo/i, "Alquiler"],
+  [/luz|energ[ií]a|agua|internet|telefon|celular|cable|sedapal|enel|luz del sur|claro|movistar|entel/i, "Servicios básicos"],
+  [/mantenimiento|reparaci|instalaci|soporte t[eé]cnico/i, "Mantenimiento"],
+  [/honorario|asesor|consultor|contab|legal|auditor/i, "Servicios profesionales"],
+  [/combustible|gasolina|diesel|petr[oó]leo|gnv|glp/i, "Combustible"],
+  [/papel|[uú]tiles|tinta|t[oó]ner|limpieza|suministro/i, "Útiles y suministros"],
+  [/publicidad|marketing|anuncio|imprenta|volante/i, "Marketing"],
+];
+
+/**
+ * Sugiere la categoría del gasto: 1) la que se usó la última vez con ese proveedor (aprende de lo registrado),
+ * 2) palabras clave de las líneas y del nombre del proveedor, 3) Mercadería si todas las líneas van a inventario.
+ */
+export function sugerirCategoria(proveedorId: string, proveedorNombre: string, descripciones: string[], todoInventario: boolean, historial: Compra[]): string {
+  const previa = historial.filter((c) => c.proveedor_id === proveedorId && c.categoria && c.total > 0).sort((a, b) => (b.fecha ?? "").localeCompare(a.fecha ?? ""))[0];
+  if (previa?.categoria) return previa.categoria;
+  const texto = [...descripciones, proveedorNombre].join(" ");
+  for (const [re, cat] of REGLAS) if (re.test(texto)) return cat;
+  return todoInventario ? "Mercadería" : "Otros servicios";
+}
+
+/* ---------------- Órdenes de compra ---------------- */
+
+export async function guardarOrden(data: Omit<OrdenCompra, "id" | "numero" | "subtotal" | "igv" | "total" | "estado" | "created_at" | "compra_numero">, id?: string) {
+  const tot = desglose(data.items.reduce((a, i) => a + i.importe, 0));
+  if (id) { await db.update("ordenes_compra", id, { ...data, ...tot }); return; }
+  const prev = await db.list("ordenes_compra");
+  const max = prev.reduce((m, o) => Math.max(m, Number(o.numero.split("-")[1]) || 0), 0);
+  return db.insert("ordenes_compra", { ...data, ...tot, numero: `PED-${String(max + 1).padStart(6, "0")}`, estado: "PENDIENTE", compra_numero: null });
+}
+
+/** Compara lo pedido en la orden con lo facturado: diferencias de cantidad y precio por producto. */
+export function compararOrden(orden: OrdenCompra, facturado: { producto_id: string; nombre: string; cantidad: number; precio: number }[]) {
+  const filas: { nombre: string; pedido: number; facturado: number; precioPedido: number | null; precioFacturado: number | null; estado: "OK" | "DIFERENCIA" | "NO PEDIDO" | "FALTA" }[] = [];
+  for (const o of orden.items) {
+    const f = facturado.filter((x) => x.producto_id === o.producto_id);
+    const cant = f.reduce((a, x) => a + x.cantidad, 0);
+    const precio = f.length ? f[0].precio : null;
+    filas.push({ nombre: o.nombre, pedido: o.cantidad, facturado: cant, precioPedido: o.precio, precioFacturado: precio,
+      estado: !f.length ? "FALTA" : Math.abs(cant - o.cantidad) > 0.001 || (precio != null && Math.abs(precio - o.precio) > 0.01) ? "DIFERENCIA" : "OK" });
+  }
+  for (const f of facturado) if (!orden.items.some((o) => o.producto_id === f.producto_id))
+    filas.push({ nombre: f.nombre, pedido: 0, facturado: f.cantidad, precioPedido: null, precioFacturado: f.precio, estado: "NO PEDIDO" });
+  return filas;
+}
+
+/* ---------------- Almacenes y traslados ---------------- */
+
+/** Stock de un producto en cada almacén. El principal tiene todo lo que no se trasladó a otros. */
+export function stockPorAlmacen(p: Producto, almacenes: Almacen[]): Record<string, number> {
+  const otros = p.stock_almacenes ?? {};
+  const principal = almacenes.find((a) => a.principal) ?? almacenes[0];
+  const res: Record<string, number> = {};
+  let enOtros = 0;
+  for (const a of almacenes) if (a.id !== principal?.id) { res[a.id] = otros[a.id] ?? 0; enOtros += res[a.id]; }
+  if (principal) res[principal.id] = round2(p.stock - enOtros);
+  return res;
+}
+
+export async function registrarTraslado(t: Omit<Traslado, "id" | "numero" | "created_at">) {
+  if (t.origen_id === t.destino_id) throw new Error("El almacén de origen y destino deben ser distintos");
+  const [productos, almacenes, previos] = await Promise.all([db.list("productos"), db.list("almacenes"), db.list("traslados")]);
+  const principal = almacenes.find((a) => a.principal) ?? almacenes[0];
+  for (const it of t.items) {
+    const p = productos.find((x) => x.id === it.producto_id);
+    if (!p) throw new Error(`Producto no encontrado: ${it.nombre}`);
+    const disp = stockPorAlmacen(p, almacenes)[t.origen_id] ?? 0;
+    if (it.cantidad > disp + 0.0001) throw new Error(`Stock insuficiente de "${p.nombre}" en ${t.origen} (hay ${disp})`);
+  }
+  const max = previos.reduce((m, x) => Math.max(m, Number(x.numero.split("-")[1]) || 0), 0);
+  const numero = `TRA-${String(max + 1).padStart(6, "0")}`;
+  for (const it of t.items) {
+    const p = productos.find((x) => x.id === it.producto_id)!;
+    const mapa = { ...(p.stock_almacenes ?? {}) };
+    if (t.origen_id !== principal?.id) mapa[t.origen_id] = round2((mapa[t.origen_id] ?? 0) - it.cantidad);
+    if (t.destino_id !== principal?.id) mapa[t.destino_id] = round2((mapa[t.destino_id] ?? 0) + it.cantidad);
+    await db.update("productos", p.id, { stock_almacenes: mapa });
+    await db.insert("kardex", { fecha: new Date().toISOString(), producto_id: p.id, producto_nombre: p.nombre, tipo: "AJUSTE", cantidad: 0, stock_resultante: p.stock, referencia: `${numero}: ${it.cantidad} de ${t.origen} a ${t.destino}` });
+  }
+  return db.insert("traslados", { ...t, numero });
+}
+
+/* ---------------- Caja (punto de venta) ---------------- */
+
+export async function cajaAbierta(usuario: string) {
+  return (await db.list("cajas")).find((c) => c.estado === "ABIERTA" && c.usuario === usuario) ?? null;
+}
+export async function abrirCaja(usuario: string, monto: number) {
+  if (await cajaAbierta(usuario)) throw new Error("Ya tienes una caja abierta");
+  return db.insert("cajas", { usuario, apertura: new Date().toISOString(), monto_inicial: round2(monto), ventas: 0, otros_medios: 0, estado: "ABIERTA", cierre: null, esperado: null, contado: null, diferencia: null });
+}
+export async function sumarACaja(caja: Caja, monto: number, efectivo: boolean) {
+  const c = (await db.list("cajas")).find((x) => x.id === caja.id) ?? caja; // lectura fresca: ventas seguidas no se pisan
+  await db.update("cajas", c.id, efectivo ? { ventas: round2(c.ventas + monto) } : { otros_medios: round2(c.otros_medios + monto) });
+}
+export async function cerrarCaja(c: Caja, contado: number) {
+  const esperado = round2(c.monto_inicial + c.ventas);
+  await db.update("cajas", c.id, { estado: "CERRADA", cierre: new Date().toISOString(), esperado, contado: round2(contado), diferencia: round2(contado - esperado) });
+  return { esperado, diferencia: round2(contado - esperado) };
 }

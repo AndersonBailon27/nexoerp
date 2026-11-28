@@ -1,17 +1,19 @@
-import { useEffect, useMemo, useState } from "react";
-import { Ban, Eye, HandCoins, PackagePlus, Plus, Printer, ShoppingCart, Truck } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
+import { Ban, Eye, FileText, HandCoins, PackagePlus, Plus, Printer, ShoppingCart, Truck } from "lucide-react";
 import * as db from "../lib/db";
-import { leerFacturas, DatosFactura } from "../lib/ocr";
+import { extraerGuias, leerFacturas, DatosFactura } from "../lib/ocr";
+import { guardarArchivo } from "../lib/archivos";
 import { CobroModal } from "./Cuentas";
 import { DataTable } from "../components/DataTable";
 import { ItemsEditor } from "../components/ItemsEditor";
 import { Comprobante } from "../components/Comprobante";
-import { LineaFactura, lineasDesde, ResumenLectura, TablaLineas, VisorFactura, ZonaSubida } from "../components/LectorFactura";
+import { ArchivoModal, LineaFactura, lineasDesde, ResumenLectura, TablaLineas, VisorFactura, ZonaSubida } from "../components/LectorFactura";
 import { Badge, Field, Modal, PageHeader, StatCard, useUI } from "../components/ui";
 import { useTable } from "../lib/hooks";
-import { anularCompra, registrarCompra, registrarNotaCredito, saldoDe } from "../lib/ops";
+import { anularCompra, CATEGORIAS_GASTO, compararOrden, registrarCompra, registrarNotaCredito, saldoDe, sugerirCategoria } from "../lib/ops";
 import type { Compra, Item, Producto } from "../lib/types";
-import { desglose, fmtDate, fmtMoney, round2, today } from "../lib/utils";
+import { desglose, fmtDate, fmtMoney, round2, rucValido, today } from "../lib/utils";
 
 /** Códigos SPOT más usados (porcentajes referenciales; verifica el vigente en SUNAT). */
 const SPOT: { codigo: string; nombre: string; pct: number }[] = [
@@ -37,10 +39,13 @@ export default function Compras() {
   const { rows, loading, reload } = useTable("compras");
   const proveedores = useTable("proveedores");
   const productos = useTable("productos");
+  const ordenes = useTable("ordenes_compra");
+  const [params, setParams] = useSearchParams();
   const { toast, confirm } = useUI();
   const [nueva, setNueva] = useState(false);
   const [ver, setVer] = useState<Compra | null>(null);
   const [pagar, setPagar] = useState<Compra | null>(null);
+  const [archivoVer, setArchivoVer] = useState<Compra | null>(null);
 
   // Formulario
   const [provId, setProvId] = useState("");
@@ -58,6 +63,13 @@ export default function Compras() {
   const [cola, setCola] = useState<DatosFactura[]>([]); // facturas encontradas en el archivo
   const [actual, setActual] = useState(0);
   const [hechas, setHechas] = useState<number[]>([]);
+  const [origenes, setOrigenes] = useState<File[]>([]); // archivo de donde salió cada documento de la cola
+  const guardados = useRef(new Map<File, string>()); // un mismo PDF con 2 facturas se archiva una sola vez
+  // Clasificación, guías y orden de compra
+  const [categoria, setCategoria] = useState("Mercadería");
+  const [catManual, setCatManual] = useState(false);
+  const [guias, setGuias] = useState("");
+  const [ordenId, setOrdenId] = useState("");
   // Detracción
   const [detOn, setDetOn] = useState(false);
   const [detCodigo, setDetCodigo] = useState("037");
@@ -71,7 +83,27 @@ export default function Compras() {
   const [ncTotal, setNcTotal] = useState(0);
   const esNC = leido?.tipo === "NOTA_CREDITO";
 
-  useEffect(() => { if (nueva) { productos.reload(); proveedores.reload(); } }, [nueva]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (nueva) { productos.reload(); proveedores.reload(); ordenes.reload(); } }, [nueva]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Llega desde Órdenes de compra con "Recibir": se precarga el pedido
+  useEffect(() => {
+    const oc = params.get("oc");
+    if (!oc) return;
+    (async () => {
+      const o = (await db.list("ordenes_compra")).find((x) => x.id === oc);
+      setParams({}, { replace: true });
+      if (!o) return;
+      reset(); setProvId(o.proveedor_id); setItems(o.items.map((i) => ({ ...i }))); setOrdenId(o.id); setNueva(true);
+      toast(`Recepción del pedido ${o.numero}. Sube la factura del proveedor o ajusta las cantidades recibidas.`);
+    })();
+  }, [params]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Categoría sugerida: aprende del proveedor y, si es nuevo, de las palabras de la factura
+  useEffect(() => {
+    if (!nueva || catManual) return;
+    const prov = proveedores.rows.find((p) => p.id === provId);
+    setCategoria(sugerirCategoria(provId, prov?.razon_social ?? "", [...lineas.map((l) => l.descripcion), ...items.map((i) => i.nombre)], !lineas.some((l) => l.destino === "gasto"), rows));
+  }, [nueva, catManual, provId, lineas, items, proveedores.rows, rows]);
 
   const totalCompra = round2(lineas.reduce((a, l) => a + l.importe, 0) + items.reduce((a, i) => a + i.importe, 0));
   const tot = desglose(totalCompra);
@@ -80,7 +112,8 @@ export default function Compras() {
 
   const reset = () => {
     setProvId(""); setFecha(today()); setDocumento(""); setItems([]); setCondicion("CONTADO"); setDias(30);
-    setLeido(null); setArchivo(""); setLineas([]); setCola([]); setActual(0); setHechas([]); setDetOn(false); setDetCodigo("037"); setDetPct(12); setDetMonto(0); setDetManual(false); setDetCuenta("");
+    setLeido(null); setArchivo(""); setLineas([]); setCola([]); setActual(0); setHechas([]); setOrigenes([]); guardados.current.clear();
+    setCategoria("Mercadería"); setCatManual(false); setGuias(""); setOrdenId(""); setDetOn(false); setDetCodigo("037"); setDetPct(12); setDetMonto(0); setDetManual(false); setDetCuenta("");
   };
 
   /** Llena el formulario con una factura leída (cada factura empieza limpia). */
@@ -92,6 +125,7 @@ export default function Compras() {
     setProvId(""); setDocumento(d.numero ?? ""); setFecha(d.fecha ?? today());
     setCondicion("CONTADO"); setDias(30);
     setDetOn(false); setDetCodigo("037"); setDetPct(12); setDetMonto(0); setDetManual(false); setDetCuenta("");
+    setCatManual(false); setGuias(extraerGuias(d.texto, d.numero).join(", "));
     setNcRef(d.referencia ?? ""); setNcMotivo(d.items[0]?.descripcion ?? ""); setNcTotal(d.total ?? 0);
     // Crédito solo si la factura lo dice (forma de pago o fecha de vencimiento)
     if (d.formaPago === "CREDITO") setCondicion("CREDITO");
@@ -121,18 +155,30 @@ export default function Compras() {
       }
       await proveedores.reload();
       setProvId(prov.id);
+      // Si el proveedor tiene un solo pedido abierto, se vincula para conciliar
+      const abiertas = (await db.list("ordenes_compra")).filter((o) => o.proveedor_id === prov!.id && (o.estado === "APROBADA" || o.estado === "PENDIENTE"));
+      setOrdenId((prev) => prev || (abiertas.length === 1 ? abiertas[0].id : ""));
     }
   };
 
-  const leer = async (file: File) => {
-    setLeido(null); setArchivo(file.name); setCola([]); setActual(0); setHechas([]);
+  const leer = async (files: File[]) => {
+    setLeido(null); setArchivo(files[0].name); setCola([]); setActual(0); setHechas([]); setOrigenes([]);
     try {
       const emp = (await db.list("empresa"))[0];
-      const lista = await leerFacturas(file, emp?.ruc, (msg, pct) => setProgreso({ msg, pct }));
-      setCola(lista);
+      const lista: DatosFactura[] = [];
+      const deDonde: File[] = [];
+      for (const [k, file] of files.entries()) {
+        const pre = files.length > 1 ? `Archivo ${k + 1} de ${files.length} (${file.name}) · ` : "";
+        try {
+          const docs = await leerFacturas(file, emp?.ruc, (msg, pct) => setProgreso({ msg: pre + msg, pct: files.length > 1 ? Math.round(((k + pct / 100) / files.length) * 100) : pct }));
+          lista.push(...docs); deDonde.push(...docs.map(() => file));
+        } catch (e) { toast(`No se pudo leer ${file.name}: ${e instanceof Error ? e.message : String(e)}`, "error"); }
+      }
+      if (!lista.length) return;
+      setCola(lista); setOrigenes(deDonde); setArchivo(deDonde[0].name);
       await aplicar(lista[0]);
       if (!lista.some((d) => d.texto.trim())) { toast("No se pudo leer el texto de la factura. Puedes verla al costado e ingresar los datos.", "error"); return; }
-      if (lista.length > 1) toast(`El archivo tiene ${lista.length} comprobantes. Regístralos uno por uno con las pestañas de arriba.`);
+      if (lista.length > 1) toast(`Bandeja con ${lista.length} comprobantes${files.length > 1 ? ` de ${files.length} archivos` : ""}. Regístralos uno tras otro con las pestañas de arriba.`);
       else {
         const n = lista[0].items.length;
         toast(n ? `Se leyeron ${n} línea${n > 1 ? "s" : ""} de la factura. Revisa antes de guardar.` : "Se leyó la cabecera, pero no los productos. Agrégalos manualmente.", n ? "ok" : "error");
@@ -143,7 +189,7 @@ export default function Compras() {
   };
 
   const irA = async (k: number) => {
-    setActual(k); await aplicar(cola[k]);
+    setActual(k); if (origenes[k]) setArchivo(origenes[k].name); await aplicar(cola[k]);
     document.querySelectorAll(".fixed.inset-0").forEach((el) => el.scrollTo({ top: 0, behavior: "smooth" }));
   };
 
@@ -155,6 +201,16 @@ export default function Compras() {
     else { setNueva(false); reset(); }
   };
 
+  /** Guarda el PDF/imagen original en el archivo digital (una vez por archivo). */
+  const archivar = async (): Promise<string | null> => {
+    const f = origenes[actual];
+    if (!f) return null;
+    const ya = guardados.current.get(f);
+    if (ya) return ya;
+    try { const ref = await guardarArchivo(f); guardados.current.set(f, ref); return ref; }
+    catch (e) { toast(`La compra se registra, pero el archivo no se pudo guardar: ${e instanceof Error ? e.message : e}`, "error"); return null; }
+  };
+
   const guardar = async () => {
     const prov = proveedores.rows.find((p) => p.id === provId);
     if (!prov) return toast("Selecciona un proveedor", "error");
@@ -163,7 +219,7 @@ export default function Compras() {
       if (!documento) return toast("Indica el número de la nota de crédito", "error");
       setSaving(true);
       try {
-        const r = await registrarNotaCredito({ proveedor_id: prov.id, proveedor_nombre: prov.razon_social, numero: documento, referencia: ncRef, fecha, total: ncTotal, motivo: ncMotivo });
+        const r = await registrarNotaCredito({ proveedor_id: prov.id, proveedor_nombre: prov.razon_social, numero: documento, referencia: ncRef, fecha, total: ncTotal, motivo: ncMotivo, archivo: await archivar() });
         toast(r.aplicado ? `Nota de crédito registrada: se descontó ${fmtMoney(r.aplicado)} de la factura ${ncRef}` : `Nota de crédito registrada como saldo a favor${ncRef ? ` (no se encontró la factura ${ncRef} con saldo)` : ""}`);
         await siguienteOCerrar();
       } catch (e) { toast(e instanceof Error ? e.message : "Error", "error"); }
@@ -203,7 +259,9 @@ export default function Compras() {
       const c = await registrarCompra({
         fecha, proveedor_id: prov.id, proveedor_nombre: prov.razon_social, documento, items: finales, condicion, vencimiento: condicion === "CREDITO" ? venc : null,
         detraccion: detOn ? detFinal : null, detraccion_pct: detOn ? detPct : null, detraccion_codigo: detOn ? detCodigo : null,
+        categoria, archivo: await archivar(), guias: guias.split(/[,;\s]+/).map((g) => g.trim().toUpperCase()).filter(Boolean), orden_id: ordenId || null,
       });
+      if (ordenId) await db.update("ordenes_compra", ordenId, { estado: "RECIBIDA", compra_numero: c.numero });
       const nuevos = lineas.filter((l) => l.destino === "nuevo").length;
       toast(`Compra ${c.numero} registrada${nuevos ? ` · ${nuevos} producto(s) nuevo(s) creados` : ""}`);
       await siguienteOCerrar();
@@ -229,10 +287,16 @@ export default function Compras() {
   };
 
   const productosLibres = useMemo(() => productos.rows, [productos.rows]);
+  const orden = ordenes.rows.find((o) => o.id === ordenId);
+  const ordenesProv = ordenes.rows.filter((o) => o.proveedor_id === provId && (o.estado === "APROBADA" || o.estado === "PENDIENTE" || o.id === ordenId));
+  const diferencias = orden ? compararOrden(orden, [
+    ...lineas.filter((l) => l.destino !== "nuevo" && l.destino !== "gasto").map((l) => ({ producto_id: l.destino, nombre: l.descripcion, cantidad: l.cantidad, precio: l.precio })),
+    ...items.map((i) => ({ producto_id: i.producto_id, nombre: i.nombre, cantidad: i.cantidad, precio: i.precio })),
+  ]) : [];
 
   const formulario = (
     <div className="space-y-4">
-      <ZonaSubida onFile={leer} progreso={progreso} compacto={!!leido} />
+      <ZonaSubida onFiles={leer} progreso={progreso} compacto={!!leido} />
       {cola.length > 1 && (
         <div className="flex flex-wrap gap-2">
           {cola.map((d, k) => (
@@ -240,11 +304,13 @@ export default function Compras() {
               className={`rounded-lg border px-3 py-2 text-left text-xs transition ${k === actual ? "border-brand-500 bg-brand-50 ring-2 ring-brand-500/20 dark:bg-brand-500/10" : "border-slate-200 hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800"} ${hechas.includes(k) ? "opacity-60" : ""}`}>
               <p className="font-semibold">{d.tipo === "NOTA_CREDITO" ? "Nota de crédito" : "Factura"} {k + 1} de {cola.length} {hechas.includes(k) && "✓ registrada"}</p>
               <p className="text-slate-500">{d.numero ?? "sin número"} · {d.total != null ? fmtMoney(d.total) : "total no leído"}</p>
+              {new Set(origenes).size > 1 && origenes[k] && <p className="max-w-[180px] truncate text-[10px] text-slate-400">{origenes[k].name}</p>}
             </button>
           ))}
         </div>
       )}
       {leido && <ResumenLectura d={leido} sumaLineas={round2(lineas.reduce((a, l) => a + l.importe, 0))} />}
+      {leido?.ruc && !rucValido(leido.ruc) && <p className="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:bg-amber-500/10 dark:text-amber-200">El RUC leído ({leido.ruc}) no pasa la validación del dígito verificador de SUNAT. Revisa que esté bien escrito.</p>}
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Field label="Proveedor *" className="sm:col-span-2">
@@ -259,7 +325,40 @@ export default function Compras() {
           <select className="input" value={condicion} onChange={(e) => setCondicion(e.target.value as "CONTADO" | "CREDITO")}><option value="CONTADO">Contado</option><option value="CREDITO">Crédito</option></select>
         </Field>
         {condicion === "CREDITO" && <Field label="Plazo (días)"><input className="input" type="number" min={1} value={dias} onChange={(e) => setDias(Number(e.target.value))} /></Field>}
+        {!esNC && <>
+          <Field label={catManual ? "Categoría del gasto" : "Categoría (sugerida)"}>
+            <select className="input" value={categoria} onChange={(e) => { setCategoria(e.target.value); setCatManual(true); }}>
+              {!CATEGORIAS_GASTO.includes(categoria) && <option value={categoria}>{categoria}</option>}
+              {CATEGORIAS_GASTO.map((c) => <option key={c}>{c}</option>)}
+            </select>
+          </Field>
+          <Field label="Guías de remisión"><input className="input" placeholder="T001-00000045" value={guias} onChange={(e) => setGuias(e.target.value)} /></Field>
+          <Field label="Orden de compra" className="sm:col-span-2">
+            <select className="input" value={ordenId} onChange={(e) => setOrdenId(e.target.value)}>
+              <option value="">Sin orden de compra</option>
+              {ordenesProv.map((o) => <option key={o.id} value={o.id}>{o.numero} · {fmtDate(o.fecha)} · {fmtMoney(o.total)} ({o.estado.toLowerCase()})</option>)}
+            </select>
+          </Field>
+        </>}
       </div>
+
+      {orden && !esNC && (
+        <div className="rounded-lg border border-slate-200 p-3 dark:border-slate-800">
+          <p className="mb-2 text-sm font-semibold">Conciliación con el pedido {orden.numero}
+            {diferencias.every((d) => d.estado === "OK") ? <span className="ml-2 text-xs font-normal text-emerald-600">✓ Todo coincide con lo pedido</span> : <span className="ml-2 text-xs font-normal text-amber-600">Hay diferencias con lo pedido</span>}</p>
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead className="text-left text-slate-500"><tr><th className="py-1">Producto</th><th className="text-right">Pedido</th><th className="text-right">Facturado</th><th className="text-right">Precio pedido</th><th className="text-right">Precio factura</th><th className="text-right">Estado</th></tr></thead>
+              <tbody>{diferencias.map((d, k) => (
+                <tr key={k} className="border-t border-slate-100 dark:border-slate-800">
+                  <td className="py-1">{d.nombre}</td><td className="text-right tabular-nums">{d.pedido}</td><td className="text-right tabular-nums">{d.facturado}</td>
+                  <td className="text-right tabular-nums">{d.precioPedido != null ? fmtMoney(d.precioPedido) : "—"}</td><td className="text-right tabular-nums">{d.precioFacturado != null ? fmtMoney(d.precioFacturado) : "—"}</td>
+                  <td className="text-right"><Badge tone={d.estado === "OK" ? "green" : d.estado === "DIFERENCIA" ? "amber" : "red"}>{d.estado}</Badge></td>
+                </tr>))}</tbody>
+            </table>
+          </div>
+        </div>
+      )}
 
       {esNC ? (
         <div className="space-y-4 rounded-lg border border-violet-300 bg-violet-50/60 p-4 dark:border-violet-500/40 dark:bg-violet-500/5">
@@ -342,6 +441,7 @@ export default function Compras() {
           { key: "fecha", label: "Fecha", render: (r) => fmtDate(r.fecha) },
           { key: "proveedor_nombre", label: "Proveedor" },
           { key: "documento", label: "Doc. proveedor", className: "text-slate-500 tabular-nums" },
+          { key: "categoria", label: "Categoría", render: (r) => <span className="text-xs text-slate-500">{r.categoria ?? "—"}</span> },
           { key: "total", label: "Total", align: "right", render: (r) => r.total < 0 ? <span className="font-medium text-violet-600">NC {fmtMoney(r.total)}</span> : <span className="font-medium">{fmtMoney(r.total)}</span> },
           { key: "detraccion", label: "Detracción", align: "right", value: (r) => r.detraccion ?? 0, render: (r) => r.detraccion ? <span className={r.detraccion_pagada ? "text-slate-500" : "font-medium text-amber-600"}>{fmtMoney(r.detraccion)}{r.detraccion_pagada ? " ✓" : ""}</span> : <span className="text-slate-300">—</span> },
           { key: "estado", label: "Estado", value: (r) => (r.estado === "ANULADA" ? "ANULADA" : saldoDe(r) > 0 ? "PENDIENTE" : "PAGADA"), render: (r) =>
@@ -350,6 +450,7 @@ export default function Compras() {
         actions={(r) => (
           <>
             {saldoDe(r) > 0 && <button className="btn-ghost p-1.5 text-emerald-600" title="Registrar pago" onClick={() => setPagar(r)}><HandCoins className="h-4 w-4" /></button>}
+            {r.archivo && <button className="btn-ghost p-1.5 text-brand-600" title="Ver PDF original" onClick={() => setArchivoVer(r)}><FileText className="h-4 w-4" /></button>}
             <button className="btn-ghost p-1.5" title="Ver" onClick={() => setVer(r)}><Eye className="h-4 w-4" /></button>
             {r.estado === "REGISTRADA" && <button className="btn-ghost p-1.5 text-red-500" title="Anular" onClick={() => anular(r)}><Ban className="h-4 w-4" /></button>}
           </>
@@ -365,10 +466,11 @@ export default function Compras() {
         ) : formulario}
       </Modal>
 
+      <ArchivoModal ref_={archivoVer?.archivo ?? null} titulo={archivoVer ? `${archivoVer.documento} · ${archivoVer.proveedor_nombre}` : ""} onClose={() => setArchivoVer(null)} />
       <CobroModal doc={pagar} kind="compra" onClose={() => setPagar(null)} onDone={() => { setPagar(null); reload(); }} />
 
       <Modal open={!!ver} onClose={() => setVer(null)} title={ver ? `Orden ${ver.numero}` : ""} size="lg"
-        footer={ver && <button className="btn-primary" onClick={() => window.print()}><Printer className="h-4 w-4" /> Imprimir / PDF</button>}>
+        footer={ver && <>{ver.archivo && <button className="btn-outline" onClick={() => setArchivoVer(ver)}><FileText className="h-4 w-4" /> Ver PDF original</button>}<button className="btn-primary" onClick={() => window.print()}><Printer className="h-4 w-4" /> Imprimir / PDF</button></>}>
         {ver && <Comprobante doc={ver} kind="compra" />}
       </Modal>
     </>

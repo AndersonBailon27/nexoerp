@@ -87,7 +87,7 @@ export function UIProvider({ children }: { children: ReactNode }) {
   const [ask, setAsk] = useState<{ text: string; danger: boolean; resolve: (v: boolean) => void } | null>(null);
   const toast = useCallback((text: string, type: "ok" | "error" = "ok") => {
     const id = Date.now() + Math.random();
-    setToasts((t) => [...t, { id, type, text }]);
+    setToasts((t) => [...t, { id, type, text }].slice(-3)); // máximo 3 avisos a la vez
     setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 3500);
   }, []);
   const confirm = useCallback((text: string, danger = true) => new Promise<boolean>((resolve) => setAsk({ text, danger, resolve })), []);
@@ -95,9 +95,9 @@ export function UIProvider({ children }: { children: ReactNode }) {
   return (
     <Ctx.Provider value={{ toast, confirm }}>
       {children}
-      <div className="no-print fixed bottom-4 right-4 z-[60] flex flex-col gap-2">
+      <div className="no-print pointer-events-none fixed right-4 top-4 z-[60] flex max-w-md flex-col gap-2">
         {toasts.map((t) => (
-          <div key={t.id} className="card flex items-center gap-2 px-4 py-3 text-sm shadow-lg">
+          <div key={t.id} className="card pointer-events-auto flex cursor-pointer items-center gap-2 px-4 py-3 text-sm shadow-lg" onClick={() => setToasts((x) => x.filter((y) => y.id !== t.id))}>
             {t.type === "ok" ? <CheckCircle2 className="h-4 w-4 text-emerald-500" /> : <XCircle className="h-4 w-4 text-red-500" />}
             {t.text}
           </div>
