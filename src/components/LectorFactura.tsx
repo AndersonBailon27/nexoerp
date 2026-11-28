@@ -117,12 +117,13 @@ export function TablaLineas({ lineas, setLineas, productos }: { lineas: LineaFac
 
 /** Resumen de lo leído y comparación contra la factura. */
 export function ResumenLectura({ d, sumaLineas }: { d: DatosFactura; sumaLineas: number }) {
+  const nc = d.tipo === "NOTA_CREDITO";
   const campos: [string, string | null][] = [
-    ["RUC", d.ruc], ["Proveedor", d.razonSocial], ["Factura", d.numero], ["Emisión", d.fecha], ["Vencimiento", d.vencimiento],
+    ["RUC", d.ruc], ["Proveedor", d.razonSocial], [nc ? "Nota de crédito" : "Factura", d.numero], ["Emisión", d.fecha], ["Vencimiento", d.vencimiento],
     ["Forma de pago", d.formaPago === "CREDITO" ? "Crédito" : d.formaPago === "CONTADO" ? "Contado" : null],
     ["Op. gravada", d.subtotal != null ? fmtMoney(d.subtotal) : null], ["IGV", d.igv != null ? fmtMoney(d.igv) : null], ["Total", d.total != null ? fmtMoney(d.total) : null],
   ];
-  const cuadra = d.total != null && Math.abs(sumaLineas - d.total) <= 0.5;
+  const cuadra = nc || (d.total != null && Math.abs(sumaLineas - d.total) <= 0.5);
   const igvOk = d.total != null && d.igv != null && d.subtotal != null ? Math.abs(d.subtotal + d.igv - d.total) <= 0.1 : null;
   return (
     <div className="space-y-2">
@@ -131,10 +132,13 @@ export function ResumenLectura({ d, sumaLineas }: { d: DatosFactura; sumaLineas:
           <div key={k} className="min-w-0"><p className="text-slate-500">{k}</p><p className={`truncate font-medium ${v ? "" : "text-slate-300 dark:text-slate-600"}`}>{v ?? "no leído"}</p></div>
         ))}
       </div>
+      {nc && <p className="rounded-md bg-violet-100 px-2.5 py-1.5 text-xs font-medium text-violet-800 dark:bg-violet-500/15 dark:text-violet-200">Es una NOTA DE CRÉDITO{d.referencia ? ` que modifica la factura ${d.referencia}` : ""}.</p>}
+      {d.totalEnLetras != null && d.total != null && Math.abs(d.totalEnLetras - d.total) > 0.05 && <p className="flex items-center gap-1.5 text-xs font-medium text-amber-600"><TriangleAlert className="h-3.5 w-3.5" /> El monto en letras ({fmtMoney(d.totalEnLetras)}) no coincide con el total leído.</p>}
+      {d.omitidas.length > 0 && <p className="text-xs text-slate-500">Se omitieron {d.omitidas.length} página(s) que no son comprobantes: {d.omitidas.join(" · ")}.</p>}
       {d.moneda === "USD" && <p className="flex items-center gap-1.5 text-xs font-medium text-amber-600"><TriangleAlert className="h-3.5 w-3.5" /> La factura está en dólares: convierte los precios a soles antes de guardar.</p>}
       <p className={`flex items-center gap-1.5 text-xs font-medium ${cuadra ? "text-emerald-600" : "text-amber-600"}`}>
         {cuadra ? <CheckCircle2 className="h-3.5 w-3.5" /> : <TriangleAlert className="h-3.5 w-3.5" />}
-        {d.total == null ? "No se encontró el total en la factura." : cuadra ? `Las ${d.items.length} líneas suman ${fmtMoney(sumaLineas)}: cuadra con el total de la factura.` : `Las líneas suman ${fmtMoney(sumaLineas)} y la factura dice ${fmtMoney(d.total)}. Revisa cantidades y precios.`}
+        {nc ? `Monto de la nota de crédito: ${d.total != null ? fmtMoney(d.total) : "no leído"}.` : d.total == null ? "No se encontró el total en la factura." : cuadra ? `${d.items.length === 1 ? "La línea suma" : `Las ${d.items.length} líneas suman`} ${fmtMoney(sumaLineas)}: cuadra con el total de la factura.` : `Las líneas suman ${fmtMoney(sumaLineas)} y la factura dice ${fmtMoney(d.total)}. Revisa cantidades y precios.`}
       </p>
       {igvOk === false && <p className="flex items-center gap-1.5 text-xs font-medium text-amber-600"><TriangleAlert className="h-3.5 w-3.5" /> Gravada + IGV no suma el total de la factura.</p>}
       <details className="text-xs text-slate-500"><summary className="cursor-pointer">Ver texto leído ({d.metodo === "pdf-texto" ? "texto del PDF" : "OCR"})</summary><pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap rounded bg-slate-50 p-2 font-mono text-[11px] dark:bg-slate-900">{d.texto}</pre></details>

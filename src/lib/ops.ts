@@ -162,3 +162,40 @@ export async function pagarPlanilla(p: Planilla) {
   // El costo para la empresa = remuneración bruta (neto al trabajador + retenciones a AFP/ONP) + EsSalud
   await db.insert("finanzas", { fecha: today(), tipo: "EGRESO", categoria: "Planilla", descripcion: desc, monto: round2(p.total_bruto + p.total_essalud), referencia: `PLA-${p.periodo}-${p.tipo}` });
 }
+
+/* ---------------- Notas de crédito de proveedores ---------------- */
+
+const mismoDoc = (a: string, b: string) => {
+  const pa = a.toUpperCase().match(/([A-Z0-9]{4})\D*(\d+)/), pb = b.toUpperCase().match(/([A-Z0-9]{4})\D*(\d+)/);
+  return !!pa && !!pb && pa[1] === pb[1] && Number(pa[2]) === Number(pb[2]);
+};
+
+/**
+ * Registra una nota de crédito del proveedor. Si la factura que modifica tiene saldo pendiente,
+ * se descuenta de la deuda; lo que sobre queda como saldo a favor. Aparece en Compras con monto negativo.
+ */
+export async function registrarNotaCredito(d: { proveedor_id: string; proveedor_nombre: string; numero: string; referencia: string; fecha: string; total: number; motivo: string }) {
+  const compras = await db.list("compras");
+  if (compras.some((c) => c.proveedor_id === d.proveedor_id && mismoDoc(c.documento, d.numero))) throw new Error(`La nota de crédito ${d.numero} ya fue registrada`);
+  const delProveedor = compras.filter((c) => c.proveedor_id === d.proveedor_id && c.estado === "REGISTRADA" && c.total > 0);
+  const nRef = Number(d.referencia.match(/(\d+)\s*$/)?.[1] ?? NaN);
+  // Coincidencia exacta de serie y número; si no, solo por número (el OCR a veces confunde la serie: E001 / E004)
+  const factura = d.referencia ? delProveedor.find((c) => mismoDoc(c.documento, d.referencia)) ?? delProveedor.find((c) => Number(c.documento.match(/(\d+)\s*$/)?.[1] ?? NaN) === nRef) : undefined;
+  const max = compras.reduce((m, c) => Math.max(m, Number(c.numero.split("-")[1]) || 0), 0);
+  const numero = `OC-${String(max + 1).padStart(6, "0")}`;
+  const tot = desglose(d.total);
+  const nc = await db.insert("compras", {
+    numero, fecha: d.fecha, proveedor_id: d.proveedor_id, proveedor_nombre: d.proveedor_nombre, documento: d.numero,
+    items: [{ producto_id: "", codigo: "NC", nombre: `Nota de crédito${d.referencia ? ` a ${d.referencia}` : ""}: ${d.motivo}`, cantidad: 1, precio: -tot.total, importe: -tot.total }],
+    subtotal: -tot.subtotal, igv: -tot.igv, total: -tot.total, estado: "REGISTRADA", condicion: "CONTADO", vencimiento: null, pagado: -tot.total,
+  });
+  let aplicado = 0;
+  if (factura && saldoDe(factura) > 0) {
+    aplicado = round2(Math.min(d.total, saldoDe(factura)));
+    await db.insert("pagos", { fecha: d.fecha, tipo: "PAGO", documento_id: factura.id, documento_numero: factura.numero, tercero: d.proveedor_nombre, monto: aplicado, metodo: `Nota de crédito ${d.numero}` });
+    await db.update("compras", factura.id, { pagado: round2(pagadoDe(factura) + aplicado) });
+  }
+  const sobra = round2(d.total - aplicado);
+  if (sobra > 0) await db.insert("finanzas", { fecha: d.fecha, tipo: "INGRESO", categoria: "Notas de crédito", descripcion: `Nota de crédito ${d.numero} · ${d.proveedor_nombre}${d.referencia ? ` (modifica ${d.referencia})` : ""}`, monto: sobra, referencia: numero });
+  return { nc, aplicado, factura };
+}
