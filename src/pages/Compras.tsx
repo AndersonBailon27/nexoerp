@@ -1,3 +1,4 @@
+import { imprimir } from "../lib/imprimir";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Ban, Eye, FileText, HandCoins, PackagePlus, Plus, Printer, ShoppingCart, Truck } from "lucide-react";
@@ -485,7 +486,7 @@ export default function Compras() {
       <CobroModal doc={pagar} kind="compra" onClose={() => setPagar(null)} onDone={() => { setPagar(null); reload(); }} />
 
       <Modal open={!!ver} onClose={() => setVer(null)} title={ver ? `Orden ${ver.numero}` : ""} size="lg"
-        footer={ver && <>{ver.archivo && <button className="btn-outline" onClick={() => setArchivoVer(ver)}><FileText className="h-4 w-4" /> Ver PDF original</button>}<button className="btn-primary" onClick={() => window.print()}><Printer className="h-4 w-4" /> Imprimir / PDF</button></>}>
+        footer={ver && <>{ver.archivo && <button className="btn-outline" onClick={() => setArchivoVer(ver)}><FileText className="h-4 w-4" /> Ver PDF original</button>}<button className="btn-primary" onClick={imprimir}><Printer className="h-4 w-4" /> Imprimir / PDF</button></>}>
         {ver && <Comprobante doc={ver} kind="compra" />}
       </Modal>
     </>

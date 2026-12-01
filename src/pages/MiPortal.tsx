@@ -1,3 +1,4 @@
+import { imprimir } from "../lib/imprimir";
 import { useEffect, useState } from "react";
 import { CalendarCheck2, FileText, LogIn, LogOut, Palmtree, Printer, UserRound } from "lucide-react";
 import { Badge, Field, Modal, PageHeader, StatCard, useUI } from "../components/ui";
@@ -97,8 +98,8 @@ export default function MiPortal() {
         </div>
       </div>
 
-      <Modal open={!!ver} onClose={() => setVer(null)} title="Boleta de pago" size="lg" footer={<button className="btn-primary" onClick={() => window.print()}><Printer className="h-4 w-4" /> Imprimir / PDF</button>}>
-        {ver && <BoletaPago l={ver.linea} p={ver} />}
+      <Modal open={!!ver} onClose={() => setVer(null)} title="Boleta de pago" size="lg" footer={<button className="btn-primary" onClick={imprimir}><Printer className="h-4 w-4" /> Imprimir / PDF</button>}>
+        {ver && <BoletaPago l={ver.linea} p={ver} ingreso={emp.fecha_ingreso} />}
       </Modal>
       <Modal open={!!pedir} onClose={() => setPedir(null)} title="Solicitar vacaciones"
         footer={<><button className="btn-outline" onClick={() => setPedir(null)}>Cancelar</button><button className="btn-primary" onClick={solicitar}>Enviar solicitud</button></>}>

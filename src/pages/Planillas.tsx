@@ -1,5 +1,7 @@
+import { imprimir } from "../lib/imprimir";
 import { useMemo, useState } from "react";
 import { Banknote, Calculator, Eye, FileText, Printer, Trash2, Users } from "lucide-react";
+import { Membrete, Datos, Firmas, PieDoc, th, td, useEmpresa } from "../components/Documento";
 import { Badge, Field, Modal, PageHeader, StatCard, useUI } from "../components/ui";
 import { DataTable } from "../components/DataTable";
 import * as db from "../lib/db";
@@ -7,7 +9,7 @@ import { useTable } from "../lib/hooks";
 import { generarPlanilla, pagarPlanilla } from "../lib/ops";
 import { calcular, PARAMS, semestre, TIPOS, totales } from "../lib/planilla";
 import type { LineaPlanilla, Planilla } from "../lib/types";
-import { exportCSV, fmtMoney, today } from "../lib/utils";
+import { cn, enLetras, exportCSV, fmtDate, fmtMoney, today } from "../lib/utils";
 
 const nombreTipo = (t: Planilla["tipo"]) => TIPOS.find((x) => x.k === t)!.label;
 
@@ -62,41 +64,56 @@ function TablaPlanilla({ lineas, tipo, onBoleta }: { lineas: LineaPlanilla[]; ti
   );
 }
 
-export function Boleta({ l, p }: { l: LineaPlanilla; p: Pick<Planilla, "periodo" | "tipo" | "estado"> }) {
-  const fila = (a: string, b: number, neg = false) => <div className="flex justify-between py-1"><span>{a}</span><span className={`tabular-nums ${neg ? "text-red-600" : ""}`}>{neg ? "−" : ""}{fmtMoney(b)}</span></div>;
+/** Boleta de pago (formato del D.S. 001-98-TR): datos del trabajador, ingresos, descuentos, aportes del empleador y firmas. */
+export function Boleta({ l, p, ingreso }: { l: LineaPlanilla; p: Pick<Planilla, "periodo" | "tipo" | "estado">; ingreso?: string | null }) {
+  const emp = useEmpresa();
+  const periodoTxt = semestre(p.periodo, p.tipo).nombre;
+  const onp = l.sistema_pension === "ONP";
+  const ingresos: [string, number][] = [
+    [p.tipo === "GRATIFICACION" ? "Gratificación" : p.tipo === "CTS" ? "Remuneración computable" : "Remuneración básica", l.basico],
+    ...(l.asignacion > 0 ? [["Asignación familiar", l.asignacion] as [string, number]] : []),
+    ...(p.tipo === "GRATIFICACION" ? [["Bonificación extraordinaria 9 % (Ley 30334)", l.bonificacion] as [string, number]] : []),
+    ...(p.tipo === "CTS" ? [["1/6 de la gratificación", l.bonificacion] as [string, number]] : []),
+  ];
+  const descuentos: [string, number][] = p.tipo === "CTS" ? [] : onp ? [["ONP 13 %", l.aporte]] : [["AFP aporte obligatorio 10 %", l.aporte], ["AFP prima de seguro", l.prima], ["AFP comisión", l.comision]];
+  const aportes: [string, number][] = p.tipo === "MENSUAL" ? [["EsSalud 9 %", l.essalud]] : [];
+  const n = Math.max(ingresos.length, descuentos.length, aportes.length, 1);
+  const celda = (x?: [string, number], rojo = false, borde = false) => x
+    ? <><td className={cn(td, borde && "border-l border-l-slate-300 dark:border-l-slate-700")}>{x[0]}</td><td className={cn(td, "text-right tabular-nums", rojo && "text-red-700")}>{fmtMoney(x[1])}</td></>
+    : <><td className={cn(td, borde && "border-l border-l-slate-300 dark:border-l-slate-700")} /><td className={td} /></>;
   return (
-    <div id="print-area" className="text-sm">
-      <div className="flex justify-between border-b border-slate-300 pb-3 dark:border-slate-700">
-        <div><p className="text-lg font-bold">Boleta de pago</p><p className="text-slate-500">{nombreTipo(p.tipo)} · {semestre(p.periodo, p.tipo).nombre}</p></div>
-        <Badge tone={p.estado === "PAGADA" ? "green" : "amber"}>{p.estado}</Badge>
+    <div id="print-area" className="bg-white text-sm text-slate-800 dark:bg-transparent dark:text-slate-100">
+      <Membrete emp={emp} titulo={p.tipo === "CTS" ? "Liquidación de CTS" : "Boleta de pago"} numero={periodoTxt.toUpperCase()}
+        extra={<p className={cn("mx-3 mb-2 rounded px-2 py-0.5 text-[10px] font-bold", p.estado === "PAGADA" ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-800")}>{p.estado === "PAGADA" ? "PAGADA" : "POR PAGAR"}</p>} />
+      <Datos titulo="Datos del trabajador" filas={[
+        ["Apellidos y nombres", <b key="n">{l.nombres}</b>], ["DNI", l.dni],
+        ["Cargo", l.cargo], ["Fecha de ingreso", ingreso ? fmtDate(ingreso) : null],
+        ["Régimen pensionario", onp ? "ONP (Sistema Nacional)" : `AFP ${String(l.sistema_pension).replace(/^AFP\s*/i, "")}`], ["Tipo de planilla", nombreTipo(p.tipo)],
+        ["Periodo", periodoTxt], [p.tipo === "MENSUAL" ? "Días laborados" : "Meses computables", String(p.tipo === "MENSUAL" ? l.dias : l.meses)],
+      ]} />
+      <div className="mt-4 overflow-x-auto"><table className="w-full min-w-[520px] border border-slate-300 text-xs dark:border-slate-700">
+        <thead><tr>
+          <th className={th} colSpan={2}>Ingresos</th>
+          <th className={cn(th, "border-l")} colSpan={2}>Descuentos al trabajador</th>
+          <th className={cn(th, "border-l")} colSpan={2}>Aportes del empleador</th>
+        </tr></thead>
+        <tbody>
+          {Array.from({ length: n }, (_, k) => (
+            <tr key={k}>{celda(ingresos[k])}{celda(descuentos[k], true, true)}{celda(aportes[k], false, true)}</tr>
+          ))}
+          <tr className="font-bold">
+            <td className={td}>Total ingresos</td><td className={cn(td, "text-right tabular-nums")}>{fmtMoney(l.bruto)}</td>
+            <td className={cn(td, "border-l border-l-slate-300 dark:border-l-slate-700")}>Total descuentos</td><td className={cn(td, "text-right tabular-nums text-red-700")}>{p.tipo === "CTS" ? "—" : fmtMoney(l.descuentos)}</td>
+            <td className={cn(td, "border-l border-l-slate-300 dark:border-l-slate-700")}>Total aportes</td><td className={cn(td, "text-right tabular-nums")}>{aportes.length ? fmtMoney(l.essalud) : "—"}</td>
+          </tr>
+        </tbody>
+      </table></div>
+      <div className="evitar-corte mt-4 flex items-stretch overflow-hidden rounded-lg border-2 border-slate-800 dark:border-slate-300">
+        <div className="flex-1 px-4 py-2"><p className="text-[11px] font-bold uppercase text-slate-500">{p.tipo === "CTS" ? "Monto a depositar" : "Neto a pagar"}</p><p className="text-[11px] text-slate-600 dark:text-slate-300">{enLetras(l.neto)}</p></div>
+        <div className="flex items-center bg-slate-800 px-5 text-xl font-bold tabular-nums text-white dark:bg-slate-200 dark:text-slate-900">{fmtMoney(l.neto)}</div>
       </div>
-      <div className="mt-3 grid gap-1 sm:grid-cols-2">
-        <p><span className="text-slate-500">Trabajador:</span> <b>{l.nombres}</b></p><p><span className="text-slate-500">DNI:</span> {l.dni}</p>
-        <p><span className="text-slate-500">Cargo:</span> {l.cargo}</p><p><span className="text-slate-500">Pensión:</span> {l.sistema_pension}</p>
-        <p><span className="text-slate-500">{p.tipo === "MENSUAL" ? "Días laborados" : "Meses computables"}:</span> {p.tipo === "MENSUAL" ? l.dias : l.meses}</p>
-      </div>
-      <div className="mt-4 grid gap-6 sm:grid-cols-2">
-        <div>
-          <p className="mb-1 text-xs font-semibold uppercase text-slate-500">Ingresos</p>
-          {fila(p.tipo === "CTS" ? "Remuneración básica" : p.tipo === "GRATIFICACION" ? "Gratificación (básico)" : "Remuneración básica", l.basico)}
-          {l.asignacion > 0 && fila("Asignación familiar", l.asignacion)}
-          {p.tipo === "GRATIFICACION" && fila("Bonificación extraordinaria 9 %", l.bonificacion)}
-          {p.tipo === "CTS" && fila("1/6 de gratificación", l.bonificacion)}
-          <div className="mt-1 flex justify-between border-t border-slate-200 pt-1 font-semibold dark:border-slate-700"><span>{p.tipo === "CTS" ? "CTS a depositar" : "Total ingresos"}</span><span className="tabular-nums">{fmtMoney(l.bruto)}</span></div>
-        </div>
-        {p.tipo !== "CTS" && (
-          <div>
-            <p className="mb-1 text-xs font-semibold uppercase text-slate-500">Descuentos</p>
-            {l.sistema_pension === "ONP" ? fila("ONP 13 %", l.aporte, true) : <>{fila("AFP aporte 10 %", l.aporte, true)}{fila("AFP prima de seguro", l.prima, true)}{fila("AFP comisión", l.comision, true)}</>}
-            <div className="mt-1 flex justify-between border-t border-slate-200 pt-1 font-semibold dark:border-slate-700"><span>Total descuentos</span><span className="tabular-nums text-red-600">−{fmtMoney(l.descuentos)}</span></div>
-          </div>
-        )}
-      </div>
-      <div className="mt-5 flex items-center justify-between rounded-lg bg-brand-50 px-4 py-3 dark:bg-brand-500/10">
-        <span className="font-semibold">Neto a pagar</span><span className="text-xl font-bold tabular-nums">{fmtMoney(l.neto)}</span>
-      </div>
-      {p.tipo === "MENSUAL" && <p className="mt-3 text-xs text-slate-500">Aporte del empleador: EsSalud 9 % = {fmtMoney(l.essalud)}</p>}
-      <p className="mt-6 text-xs text-slate-400">Cálculo referencial del régimen general. No incluye renta de 5.ª categoría, horas extra ni descuentos por faltas.</p>
+      <Firmas izq={[emp?.razon_social ?? "Empleador", "Empleador"]} der={[l.nombres, `Trabajador · DNI ${l.dni}`]} />
+      <PieDoc>Boleta emitida conforme al D.S. N.° 001-98-TR. Cálculo del régimen general; no incluye renta de 5.ª categoría, horas extra ni descuentos por inasistencias. Emitida el {fmtDate(today())}.</PieDoc>
     </div>
   );
 }
@@ -196,8 +213,8 @@ export default function Planillas() {
       </Modal>
 
       <Modal open={!!boleta} onClose={() => setBoleta(null)} title="Boleta de pago" size="lg"
-        footer={<button className="btn-primary" onClick={() => window.print()}><Printer className="h-4 w-4" /> Imprimir / PDF</button>}>
-        {boleta && <Boleta l={boleta.l} p={boleta.p} />}
+        footer={<button className="btn-primary" onClick={imprimir}><Printer className="h-4 w-4" /> Imprimir / PDF</button>}>
+        {boleta && <Boleta l={boleta.l} p={boleta.p} ingreso={empleados.rows.find((e) => e.id === boleta.l.empleado_id)?.fecha_ingreso} />}
       </Modal>
     </>
   );

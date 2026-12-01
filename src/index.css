@@ -16,9 +16,17 @@
   .badge { @apply inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium; }
 }
 
+#print-root { display: none; }
 @media print {
-  body * { visibility: hidden; }
-  #print-area, #print-area * { visibility: visible; }
-  #print-area { position: absolute; inset: 0; padding: 24px; background: white; color: black; }
+  @page { size: A4; margin: 12mm; }
+  body.imprimiendo > *:not(#print-root) { display: none !important; }
+  body.imprimiendo { background: white !important; }
+  body.imprimiendo #print-root { display: block; color: #0f172a; font-size: 12px; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  #print-root table { page-break-inside: auto; }
+  #print-root tr, #print-root .evitar-corte { page-break-inside: avoid; }
+  /* respaldo si se usa la impresión del navegador directamente */
+  body:not(.imprimiendo) * { visibility: hidden; }
+  body:not(.imprimiendo) #print-area, body:not(.imprimiendo) #print-area * { visibility: visible; }
+  body:not(.imprimiendo) #print-area { position: absolute; inset: 0; }
   .no-print { display: none !important; }
 }

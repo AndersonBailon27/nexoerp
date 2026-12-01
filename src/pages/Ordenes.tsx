@@ -1,3 +1,4 @@
+import { imprimir } from "../lib/imprimir";
 import { useEffect, useState } from "react";
 import { Ban, Check, ClipboardCheck, ClipboardList, PackageCheck, Pencil, Plus, Printer, Truck } from "lucide-react";
 import { useNavigate } from "react-router-dom";
@@ -8,7 +9,8 @@ import * as db from "../lib/db";
 import { useTable } from "../lib/hooks";
 import { guardarOrden } from "../lib/ops";
 import type { Item, OrdenCompra } from "../lib/types";
-import { fmtDate, fmtMoney, today } from "../lib/utils";
+import { cn, enLetras, fmtDate, fmtMoney, today } from "../lib/utils";
+import { Datos, Firmas, Membrete, PieDoc, td, th } from "../components/Documento";
 
 const TONO: Record<OrdenCompra["estado"], string> = { PENDIENTE: "amber", APROBADA: "blue", RECIBIDA: "green", ANULADA: "red" };
 const masDias = (f: string, d: number) => new Date(new Date(f + "T12:00:00").getTime() + d * 86400000).toISOString().slice(0, 10);
@@ -117,30 +119,34 @@ export default function Ordenes() {
         footer={ver && <>
           {ver.estado === "PENDIENTE" && <button className="btn-outline" onClick={() => estado(ver, "APROBADA")}><Check className="h-4 w-4" /> Aprobar</button>}
           {ver.estado === "APROBADA" && <button className="btn-outline" onClick={() => nav(`/compras?oc=${ver.id}`)}><PackageCheck className="h-4 w-4" /> Recibir</button>}
-          <button className="btn-primary" onClick={() => window.print()}><Printer className="h-4 w-4" /> Imprimir / PDF</button>
+          <button className="btn-primary" onClick={imprimir}><Printer className="h-4 w-4" /> Imprimir / PDF</button>
         </>}>
         {ver && (
-          <div id="print-area" className="space-y-4 text-sm">
-            <div className="flex justify-between gap-4">
-              <div><p className="text-base font-semibold">{emp?.razon_social}</p><p className="text-slate-500">RUC {emp?.ruc} · {emp?.direccion}</p></div>
-              <div className="rounded-lg border border-slate-300 px-4 py-2 text-center dark:border-slate-700"><p className="text-xs text-slate-500">ORDEN DE COMPRA</p><p className="font-semibold tabular-nums">{ver.numero}</p></div>
+          <div id="print-area" className="bg-white text-sm text-slate-800 dark:bg-transparent dark:text-slate-100">
+            <Membrete emp={emp ?? null} titulo="Orden de compra" numero={ver.numero}
+              extra={<p className="mx-3 mb-2 rounded bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-700">{ver.estado}</p>} />
+            <Datos titulo="Proveedor y entrega" filas={[
+              ["Proveedor", <b key="p">{ver.proveedor_nombre}</b>], ["RUC", proveedores.rows.find((x) => x.id === ver.proveedor_id)?.num_doc ?? null],
+              ["Fecha de emisión", fmtDate(ver.fecha)], ["Entrega esperada", fmtDate(ver.fecha_entrega)],
+              ["Lugar de entrega", emp?.direccion ?? null], ["Recibida con", ver.compra_numero ?? null],
+            ]} />
+            <div className="mt-4 overflow-x-auto"><table className="w-full min-w-[520px] border border-slate-300 text-xs dark:border-slate-700">
+              <thead><tr><th className={cn(th, "w-10 text-center")}>N.°</th><th className={cn(th, "w-20")}>Código</th><th className={th}>Descripción</th><th className={cn(th, "w-16 text-right")}>Cant.</th><th className={cn(th, "w-24 text-right")}>P. unitario</th><th className={cn(th, "w-24 text-right")}>Importe</th></tr></thead>
+              <tbody>{ver.items.map((i, k) => <tr key={k}><td className={cn(td, "text-center text-slate-500")}>{k + 1}</td><td className={cn(td, "text-slate-500")}>{i.codigo}</td><td className={cn(td, "font-medium")}>{i.nombre}</td><td className={cn(td, "text-right tabular-nums")}>{i.cantidad}</td><td className={cn(td, "text-right tabular-nums")}>{fmtMoney(i.precio)}</td><td className={cn(td, "text-right tabular-nums")}>{fmtMoney(i.importe)}</td></tr>)}</tbody>
+            </table></div>
+            <div className="evitar-corte mt-3 flex flex-col-reverse gap-4 sm:flex-row sm:items-start">
+              <div className="flex-1 space-y-2">
+                <p className="rounded border border-slate-300 px-3 py-2 text-[11px] font-semibold dark:border-slate-700">{enLetras(ver.total)}</p>
+                {ver.observaciones && <p className="rounded border border-slate-300 px-3 py-2 text-[11px] dark:border-slate-700"><b>Observaciones:</b> {ver.observaciones}</p>}
+              </div>
+              <table className="w-64 text-xs"><tbody>
+                <tr><td className="py-0.5 text-slate-500">Valor de compra</td><td className="text-right tabular-nums">{fmtMoney(ver.subtotal)}</td></tr>
+                <tr><td className="py-0.5 text-slate-500">IGV 18 %</td><td className="text-right tabular-nums">{fmtMoney(ver.igv)}</td></tr>
+                <tr className="text-sm font-bold"><td className="border-t-2 border-slate-800 pt-1 dark:border-slate-300">TOTAL</td><td className="border-t-2 border-slate-800 pt-1 text-right tabular-nums dark:border-slate-300">{fmtMoney(ver.total)}</td></tr>
+              </tbody></table>
             </div>
-            <div className="grid grid-cols-3 gap-3 rounded-lg bg-slate-50 p-3 dark:bg-slate-800/50">
-              <div><p className="text-xs text-slate-500">Proveedor</p><p className="font-medium">{ver.proveedor_nombre}</p></div>
-              <div><p className="text-xs text-slate-500">Fecha</p><p>{fmtDate(ver.fecha)}</p></div>
-              <div><p className="text-xs text-slate-500">Entrega esperada</p><p>{fmtDate(ver.fecha_entrega)}</p></div>
-            </div>
-            <table className="w-full text-sm">
-              <thead className="border-b border-slate-200 text-left text-xs text-slate-500 dark:border-slate-700"><tr><th className="py-1.5">Código</th><th>Producto</th><th className="text-right">Cant.</th><th className="text-right">P. unit.</th><th className="text-right">Importe</th></tr></thead>
-              <tbody>{ver.items.map((i, k) => <tr key={k} className="border-b border-slate-100 dark:border-slate-800"><td className="py-1.5 text-slate-500">{i.codigo}</td><td>{i.nombre}</td><td className="text-right tabular-nums">{i.cantidad}</td><td className="text-right tabular-nums">{fmtMoney(i.precio)}</td><td className="text-right tabular-nums">{fmtMoney(i.importe)}</td></tr>)}</tbody>
-            </table>
-            <div className="ml-auto w-60 space-y-1">
-              <div className="flex justify-between text-slate-500"><span>Op. gravada</span><span>{fmtMoney(ver.subtotal)}</span></div>
-              <div className="flex justify-between text-slate-500"><span>IGV 18 %</span><span>{fmtMoney(ver.igv)}</span></div>
-              <div className="flex justify-between border-t border-slate-200 pt-1 font-semibold dark:border-slate-700"><span>Total</span><span>{fmtMoney(ver.total)}</span></div>
-            </div>
-            {ver.observaciones && <p className="text-xs text-slate-500">Observaciones: {ver.observaciones}</p>}
-            <p><Badge tone={TONO[ver.estado]}>{ver.estado}</Badge>{ver.compra_numero && <span className="ml-2 text-xs text-slate-500">Recibida con la compra {ver.compra_numero}</span>}</p>
+            <Firmas izq={["Elaborado por", "Área de compras"]} der={["Aprobado por", emp?.razon_social]} />
+            <PieDoc>Favor de indicar el número de esta orden en su factura y guía de remisión. Documento generado el {fmtDate(today())}.</PieDoc>
           </div>
         )}
       </Modal>

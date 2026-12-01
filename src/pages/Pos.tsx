@@ -1,3 +1,4 @@
+import { imprimir } from "../lib/imprimir";
 import { useEffect, useMemo, useState } from "react";
 import { Banknote, CloudOff, Lock, Minus, Plus, Printer, RefreshCw, ScanLine, Search, ShoppingBag, Trash2, Unlock, Wallet } from "lucide-react";
 import { Escaner } from "../components/Escaner";
@@ -258,7 +259,7 @@ export default function Pos() {
       </div>
 
       <Modal open={!!ticket} onClose={() => setTicket(null)} title="Venta registrada"
-        footer={<><button className="btn-outline" onClick={() => setTicket(null)}>Nueva venta</button><button className="btn-primary" onClick={() => window.print()}><Printer className="h-4 w-4" /> Imprimir ticket</button></>}>
+        footer={<><button className="btn-outline" onClick={() => setTicket(null)}>Nueva venta</button><button className="btn-primary" onClick={imprimir}><Printer className="h-4 w-4" /> Imprimir ticket</button></>}>
         {ticket && (
           <div id="print-area" className="mx-auto max-w-[300px] font-mono text-xs leading-relaxed">
             <p className="text-center text-sm font-bold">{emp?.razon_social}</p>

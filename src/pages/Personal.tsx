@@ -1,3 +1,4 @@
+import { imprimir } from "../lib/imprimir";
 import { useMemo, useState } from "react";
 import { CalendarCheck2, Check, Clock, LogIn, LogOut, Palmtree, Printer, UserMinus, X } from "lucide-react";
 import { Badge, Field, Modal, PageHeader, StatCard, useUI } from "../components/ui";
@@ -6,7 +7,8 @@ import { useAuth } from "../lib/auth";
 import { useTable } from "../lib/hooks";
 import { calcularLiquidacion, diasEntre, esTardanza, horaActual, HORA_INGRESO, Liquidacion, resumenAsistencia, saldoVacaciones } from "../lib/personal";
 import type { Asistencia, Empleado } from "../lib/types";
-import { cn, exportCSV, fmtDate, fmtMoney, today } from "../lib/utils";
+import { cn, enLetras, exportCSV, fmtDate, fmtMoney, today } from "../lib/utils";
+import { Datos, Firmas, Membrete, PieDoc, td, th } from "../components/Documento";
 
 type Tab = "asistencia" | "vacaciones" | "liquidacion";
 
@@ -149,28 +151,38 @@ export default function Personal() {
           </div>
           {liq ? (
             <div className="card p-6">
-              <div id="print-area" className="space-y-4 text-sm">
-                <div className="text-center"><p className="font-bold">{empresa.rows[0]?.razon_social}</p><p className="text-xs text-slate-500">RUC {empresa.rows[0]?.ruc}</p><p className="mt-2 text-base font-bold">LIQUIDACIÓN DE BENEFICIOS SOCIALES</p></div>
-                <div className="grid grid-cols-2 gap-2 rounded-lg bg-slate-50 p-3 dark:bg-slate-800/50">
-                  <p><span className="text-slate-500">Trabajador:</span> <b>{liq.empleado.nombres}</b></p><p><span className="text-slate-500">DNI:</span> {liq.empleado.dni}</p>
-                  <p><span className="text-slate-500">Cargo:</span> {liq.empleado.cargo}</p><p><span className="text-slate-500">Sistema:</span> {liq.sistema}</p>
-                  <p><span className="text-slate-500">Ingreso:</span> {fmtDate(liq.empleado.fecha_ingreso)}</p><p><span className="text-slate-500">Cese:</span> {fmtDate(liq.cese)} · {liq.motivo}</p>
-                  <p><span className="text-slate-500">Remuneración:</span> {fmtMoney(liq.empleado.sueldo)}{liq.empleado.asignacion_familiar === "SI" ? " + asignación familiar" : ""}</p>
+              <div id="print-area" className="bg-white text-sm text-slate-800 dark:bg-transparent dark:text-slate-100">
+                <Membrete emp={empresa.rows[0] ?? null} titulo="Liquidación de beneficios sociales" numero={`CESE ${fmtDate(liq.cese)}`} />
+                <Datos titulo="Datos del trabajador" filas={[
+                  ["Apellidos y nombres", <b key="n">{liq.empleado.nombres}</b>], ["DNI", liq.empleado.dni],
+                  ["Cargo", liq.empleado.cargo], ["Régimen pensionario", liq.sistema],
+                  ["Fecha de ingreso", fmtDate(liq.empleado.fecha_ingreso)], ["Fecha de cese", fmtDate(liq.cese)],
+                  ["Motivo del cese", liq.motivo], ["Remuneración mensual", `${fmtMoney(liq.empleado.sueldo)}${liq.empleado.asignacion_familiar === "SI" ? " + asignación familiar" : ""}`],
+                ]} />
+                <div className="mt-4 overflow-x-auto"><table className="w-full min-w-[520px] border border-slate-300 text-xs dark:border-slate-700">
+                  <thead><tr><th className={th}>Concepto</th><th className={th}>Detalle del cálculo</th><th className={cn(th, "w-28 text-right")}>Importe</th></tr></thead>
+                  <tbody>
+                    {([
+                      ["Remuneración pendiente", `${liq.remuneracion.dias} días del mes de cese`, liq.remuneracion.monto],
+                      ["CTS trunca", `${liq.cts.meses} meses y ${liq.cts.dias} días desde ${fmtDate(liq.cts.desde)} · R. computable ${fmtMoney(liq.cts.computable)}`, liq.cts.monto],
+                      ["Gratificación trunca", `${liq.gratificacion.meses} meses completos del semestre`, liq.gratificacion.monto],
+                      ["Bonificación extraordinaria 9 %", "Ley N.° 30334", liq.gratificacion.bonificacion],
+                      ["Vacaciones no gozadas", `${liq.vacaciones.diasPendientes} días`, liq.vacaciones.pendientes],
+                      ["Vacaciones truncas", `${liq.vacaciones.mesesTruncos} meses desde el último récord`, liq.vacaciones.truncas],
+                    ] as [string, string, number][]).map(([a, b, m]) => <tr key={a}><td className={cn(td, "font-medium")}>{a}</td><td className={cn(td, "text-slate-500")}>{b}</td><td className={cn(td, "text-right tabular-nums")}>{fmtMoney(m)}</td></tr>)}
+                    <tr><td className={cn(td, "font-medium text-red-700")}>Descuento {liq.sistema}</td><td className={cn(td, "text-slate-500")}>Sobre remuneración, gratificación y vacaciones</td><td className={cn(td, "text-right tabular-nums text-red-700")}>−{fmtMoney(liq.descuentos)}</td></tr>
+                  </tbody>
+                </table></div>
+                <div className="evitar-corte mt-4 flex items-stretch overflow-hidden rounded-lg border-2 border-slate-800 dark:border-slate-300">
+                  <div className="flex-1 px-4 py-2"><p className="text-[11px] font-bold uppercase text-slate-500">Total a pagar</p><p className="text-[11px] text-slate-600 dark:text-slate-300">{enLetras(liq.total)}</p></div>
+                  <div className="flex items-center bg-slate-800 px-5 text-xl font-bold tabular-nums text-white dark:bg-slate-200 dark:text-slate-900">{fmtMoney(liq.total)}</div>
                 </div>
-                <table className="w-full"><tbody className="[&_td]:py-1.5">
-                  <tr className="border-b border-slate-100 dark:border-slate-800"><td>Remuneración pendiente ({liq.remuneracion.dias} días)</td><td className="text-right tabular-nums">{fmtMoney(liq.remuneracion.monto)}</td></tr>
-                  <tr className="border-b border-slate-100 dark:border-slate-800"><td>CTS trunca ({liq.cts.meses} meses y {liq.cts.dias} días desde {fmtDate(liq.cts.desde)})</td><td className="text-right tabular-nums">{fmtMoney(liq.cts.monto)}</td></tr>
-                  <tr className="border-b border-slate-100 dark:border-slate-800"><td>Gratificación trunca ({liq.gratificacion.meses} meses)</td><td className="text-right tabular-nums">{fmtMoney(liq.gratificacion.monto)}</td></tr>
-                  <tr className="border-b border-slate-100 dark:border-slate-800"><td>Bonificación extraordinaria 9 % (Ley 30334)</td><td className="text-right tabular-nums">{fmtMoney(liq.gratificacion.bonificacion)}</td></tr>
-                  <tr className="border-b border-slate-100 dark:border-slate-800"><td>Vacaciones no gozadas ({liq.vacaciones.diasPendientes} días)</td><td className="text-right tabular-nums">{fmtMoney(liq.vacaciones.pendientes)}</td></tr>
-                  <tr className="border-b border-slate-100 dark:border-slate-800"><td>Vacaciones truncas ({liq.vacaciones.mesesTruncos} meses)</td><td className="text-right tabular-nums">{fmtMoney(liq.vacaciones.truncas)}</td></tr>
-                  <tr className="border-b border-slate-100 text-red-600 dark:border-slate-800"><td>Descuento {liq.sistema}</td><td className="text-right tabular-nums">−{fmtMoney(liq.descuentos)}</td></tr>
-                  <tr className="text-base font-bold"><td>Total a pagar</td><td className="text-right tabular-nums">{fmtMoney(liq.total)}</td></tr>
-                </tbody></table>
-                <div className="grid grid-cols-2 gap-10 pt-12 text-center text-xs"><div className="border-t border-slate-400 pt-1">Empleador</div><div className="border-t border-slate-400 pt-1">{liq.empleado.nombres} · DNI {liq.empleado.dni}</div></div>
+                <p className="mt-4 text-[11px] leading-relaxed text-slate-600 dark:text-slate-300">Declaro haber recibido de {empresa.rows[0]?.razon_social ?? "la empresa"} la suma indicada por concepto de mis beneficios sociales, conforme al detalle de la presente liquidación.</p>
+                <Firmas izq={[empresa.rows[0]?.razon_social ?? "Empleador", "Empleador"]} der={[liq.empleado.nombres, `Trabajador · DNI ${liq.empleado.dni}`]} />
+                <PieDoc>Cálculo referencial del régimen laboral general (D.S. 001-97-TR CTS, Ley 27735 gratificaciones, D. Leg. 713 vacaciones). No incluye indemnización por despido arbitrario, horas extra ni renta de 5.ª categoría. Emitido el {fmtDate(today())}.</PieDoc>
               </div>
               <div className="mt-6 flex justify-end gap-2">
-                <button className="btn-outline" onClick={() => window.print()}><Printer className="h-4 w-4" /> Imprimir</button>
+                <button className="btn-outline" onClick={imprimir}><Printer className="h-4 w-4" /> Imprimir</button>
                 {liq.empleado.estado === "ACTIVO" && <button className="btn-primary" onClick={cesar}><UserMinus className="h-4 w-4" /> Registrar cese y pago</button>}
               </div>
             </div>

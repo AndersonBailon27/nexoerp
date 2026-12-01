@@ -80,3 +80,27 @@ export function descargarTexto(nombre: string, contenido: string) {
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
+
+/** Importe en letras como en los comprobantes peruanos: "SON: CIENTO VEINTE CON 50/100 SOLES". */
+export function enLetras(monto: number, moneda: "PEN" | "USD" = "PEN") {
+  const U = ["", "UNO", "DOS", "TRES", "CUATRO", "CINCO", "SEIS", "SIETE", "OCHO", "NUEVE", "DIEZ", "ONCE", "DOCE", "TRECE", "CATORCE", "QUINCE",
+    "DIECISÉIS", "DIECISIETE", "DIECIOCHO", "DIECINUEVE", "VEINTE", "VEINTIUNO", "VEINTIDÓS", "VEINTITRÉS", "VEINTICUATRO", "VEINTICINCO", "VEINTISÉIS", "VEINTISIETE", "VEINTIOCHO", "VEINTINUEVE"];
+  const D = ["", "", "", "TREINTA", "CUARENTA", "CINCUENTA", "SESENTA", "SETENTA", "OCHENTA", "NOVENTA"];
+  const C = ["", "CIENTO", "DOSCIENTOS", "TRESCIENTOS", "CUATROCIENTOS", "QUINIENTOS", "SEISCIENTOS", "SETECIENTOS", "OCHOCIENTOS", "NOVECIENTOS"];
+  const menorMil = (n: number): string => {
+    if (n === 0) return "";
+    if (n === 100) return "CIEN";
+    const c = Math.floor(n / 100), r = n % 100;
+    const dec = r < 30 ? U[r] : D[Math.floor(r / 10)] + (r % 10 ? " Y " + U[r % 10] : "");
+    return [C[c], dec].filter(Boolean).join(" ");
+  };
+  const entero = Math.floor(Math.abs(monto) + 1e-9);
+  const cent = Math.round((Math.abs(monto) - entero) * 100);
+  const millones = Math.floor(entero / 1_000_000), miles = Math.floor((entero % 1_000_000) / 1000), resto = entero % 1000;
+  const partes = [
+    millones ? (millones === 1 ? "UN MILLÓN" : menorMil(millones).replace(/UNO$/, "UN") + " MILLONES") : "",
+    miles ? (miles === 1 ? "MIL" : menorMil(miles).replace(/UNO$/, "UN") + " MIL") : "",
+    menorMil(resto),
+  ].filter(Boolean).join(" ") || "CERO";
+  return `SON: ${partes} CON ${String(cent).padStart(2, "0")}/100 ${moneda === "USD" ? "DÓLARES AMERICANOS" : "SOLES"}`;
+}

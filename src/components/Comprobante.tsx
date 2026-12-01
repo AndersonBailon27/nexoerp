@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import * as db from "../lib/db";
 import type { Compra, Cotizacion, Empresa, Venta } from "../lib/types";
-import { fmtDate, fmtMoney as fm } from "../lib/utils";
+import { cn, enLetras, fmtDate, fmtMoney as fm, today } from "../lib/utils";
+import { Datos, Firmas, Membrete, PieDoc, td, th } from "./Documento";
 import { textoQR } from "../lib/sunat";
 import QRCode from "qrcode";
 
@@ -23,64 +24,76 @@ export function Comprobante({ doc, kind }: { doc: Venta | Compra | Cotizacion; k
   }, [fiscal, emp?.ruc, v]);
   const cond = (v ?? c)?.condicion === "CREDITO" ? `Crédito · vence ${fmtDate((v ?? c)!.vencimiento ?? "")}` : null;
 
+  const titDoc = v ? (v.tipo_comprobante === "NOTA DE VENTA" ? "Nota de venta" : v.tipo_comprobante === "NOTA DE CREDITO" ? "Nota de crédito electrónica" : `${v.tipo_comprobante === "FACTURA" ? "Factura" : "Boleta de venta"} electrónica`) : q ? "Cotización" : "Registro de compra";
+  const tercero = c ? c.proveedor_nombre : (v ?? q)!.cliente_nombre;
+  const descTotal = doc.items.reduce((a, i) => a + Math.max(0, i.cantidad * i.precio - i.importe), 0);
+  const anulada = (doc.estado as string) === "ANULADA";
+
   return (
-    <div id="print-area" className="text-sm text-slate-800 dark:text-slate-100">
-      <div className="flex flex-col justify-between gap-4 sm:flex-row">
-        <div>
-          <p className="text-lg font-bold">{emp?.razon_social ?? "Mi empresa"}</p>
-          <p className="text-slate-500">{emp?.direccion}</p>
-          <p className="text-slate-500">{emp?.telefono} · {emp?.email}</p>
-        </div>
-        <div className="rounded-lg border-2 border-slate-800 px-5 py-3 text-center dark:border-slate-300">
-          <p className="font-semibold">RUC {emp?.ruc}</p>
-          <p className="font-bold">{titulo}</p>
-          <p className="font-semibold">{doc.numero}</p>
-        </div>
-      </div>
-      <div className="mt-5 grid gap-1 rounded-lg bg-slate-50 p-3 sm:grid-cols-2 dark:bg-slate-800/50">
-        <p><span className="text-slate-500">{c ? "Proveedor" : "Cliente"}:</span> <b>{c ? c.proveedor_nombre : (v ?? q)!.cliente_nombre}</b></p>
-        <p><span className="text-slate-500">Fecha:</span> {fmtDate(doc.fecha)}</p>
-        {(v || q) && <p><span className="text-slate-500">Documento:</span> {(v ?? q)!.cliente_doc}</p>}
-        {v && <p><span className="text-slate-500">Pago:</span> {v.metodo_pago}</p>}
-        {cond && <p><span className="text-slate-500">Condición:</span> {cond}</p>}
-        {moneda === "USD" && <p><span className="text-slate-500">Moneda:</span> Dólares (T.C. {(doc as Venta).tipo_cambio})</p>}
-        {v?.referencia && <p><span className="text-slate-500">Documento que modifica:</span> <b>{v.referencia}</b></p>}
-        {v?.motivo && <p className="sm:col-span-2"><span className="text-slate-500">Motivo:</span> {v.motivo}</p>}
-        {q && <p><span className="text-slate-500">Válida hasta:</span> {fmtDate(q.validez)}</p>}
-        {c && <p><span className="text-slate-500">Doc. proveedor:</span> {c.documento || "-"}</p>}
-        {(doc.estado as string) === "ANULADA" && <p className="font-bold text-red-600">DOCUMENTO ANULADO</p>}
-      </div>
-      <table className="mt-4 min-w-full">
-        <thead><tr className="border-b border-slate-300 text-left text-xs uppercase text-slate-500 dark:border-slate-700">
-          <th className="py-2">Cant.</th><th className="py-2">Descripción</th><th className="py-2 text-right">P. unit.</th><th className="py-2 text-right">Importe</th></tr></thead>
+    <div id="print-area" className="relative bg-white text-sm text-slate-800 dark:bg-transparent dark:text-slate-100">
+      {anulada && <p className="pointer-events-none absolute inset-x-0 top-1/3 -rotate-12 text-center text-6xl font-black text-red-500/25">ANULADO</p>}
+      <Membrete emp={emp} titulo={titDoc} numero={doc.numero} />
+      <Datos titulo={c ? "Datos del proveedor" : "Datos del cliente"} filas={[
+        [c ? "Proveedor" : "Señor(es)", <b key="t">{tercero}</b>],
+        [(v ?? q)?.cliente_doc && (v ?? q)!.cliente_doc !== "-" ? ((v ?? q)!.cliente_doc.length === 11 ? "RUC" : "DNI") : "Documento", (v ?? q)?.cliente_doc && (v ?? q)!.cliente_doc !== "-" ? (v ?? q)!.cliente_doc : c ? null : "—"],
+        ["Fecha de emisión", fmtDate(doc.fecha)],
+        [q ? "Válida hasta" : "Vencimiento", q ? fmtDate(q.validez) : (v ?? c)?.vencimiento ? fmtDate((v ?? c)!.vencimiento!) : null],
+        ["Condición de pago", cond ?? (q ? null : "Contado")],
+        ["Forma de pago", v && v.condicion !== "CREDITO" ? v.metodo_pago : null],
+        ["Moneda", moneda === "USD" ? `Dólares americanos (T.C. ${(doc as Venta).tipo_cambio})` : "Soles"],
+        ["Doc. que modifica", v?.referencia ?? null],
+        ["Motivo", v?.motivo ?? null],
+        ["Comprobante del proveedor", c?.documento || null],
+        ["Guías de remisión", c?.guias?.length ? c.guias.join(", ") : null],
+      ]} />
+      <div className="mt-4 overflow-x-auto"><table className="w-full min-w-[520px] border border-slate-300 text-xs dark:border-slate-700">
+        <thead><tr>
+          <th className={cn(th, "w-10 text-center")}>N.°</th><th className={cn(th, "w-16 text-right")}>Cant.</th><th className={th}>Descripción</th>
+          <th className={cn(th, "w-24 text-right")}>P. unitario</th>{descTotal > 0 && <th className={cn(th, "w-16 text-right")}>Dscto.</th>}<th className={cn(th, "w-24 text-right")}>Importe</th>
+        </tr></thead>
         <tbody>
           {doc.items.map((i, k) => (
-            <tr key={i.producto_id || k} className="border-b border-slate-100 dark:border-slate-800">
-              <td className="py-2">{i.cantidad}</td><td className="py-2">{i.nombre}{!i.producto_id && <span className="ml-1 text-xs text-slate-400">(gasto)</span>}{i.descuento ? <span className="ml-1 text-xs text-emerald-600">(dscto {i.descuento} %)</span> : null}{i.lote ? <span className="block text-xs text-slate-400">Lote {i.lote}{i.vencimiento ? ` · vence ${fmtDate(i.vencimiento)}` : ""}</span> : null}</td>
-              <td className="py-2 text-right tabular-nums">{fmtMoney(i.precio)}</td><td className="py-2 text-right tabular-nums">{fmtMoney(i.importe)}</td>
+            <tr key={i.producto_id || k}>
+              <td className={cn(td, "text-center text-slate-500")}>{k + 1}</td>
+              <td className={cn(td, "text-right tabular-nums")}>{i.cantidad}</td>
+              <td className={td}><span className="font-medium">{i.nombre}</span>{i.codigo ? <span className="ml-1 text-[10px] text-slate-400">[{i.codigo}]</span> : null}{!i.producto_id && <span className="ml-1 text-[10px] text-slate-400">(servicio)</span>}
+                {i.lote ? <span className="block text-[10px] text-slate-500">Lote {i.lote}{i.vencimiento ? ` · vence ${fmtDate(i.vencimiento)}` : ""}</span> : null}</td>
+              <td className={cn(td, "text-right tabular-nums")}>{fmtMoney(i.precio)}</td>
+              {descTotal > 0 && <td className={cn(td, "text-right tabular-nums text-emerald-700")}>{i.descuento ? `${i.descuento} %` : ""}</td>}
+              <td className={cn(td, "text-right font-medium tabular-nums")}>{fmtMoney(i.importe)}</td>
             </tr>
           ))}
         </tbody>
-      </table>
-      <div className="ml-auto mt-3 w-60 space-y-1">
-        <div className="flex justify-between"><span>Op. gravada</span><span className="tabular-nums">{fmtMoney(doc.subtotal)}</span></div>
-        <div className="flex justify-between"><span>IGV 18 %</span><span className="tabular-nums">{fmtMoney(doc.igv)}</span></div>
-        <div className="flex justify-between border-t border-slate-300 pt-1 text-base font-bold dark:border-slate-700"><span>Total</span><span className="tabular-nums">{fmtMoney(doc.total)}</span></div>
-        {c?.detraccion ? <>
-          <div className="flex justify-between text-amber-700 dark:text-amber-300"><span>Detracción {c.detraccion_pct ?? ""} %</span><span className="tabular-nums">−{fmtMoney(c.detraccion)}</span></div>
-          <div className="flex justify-between font-semibold"><span>Neto al proveedor</span><span className="tabular-nums">{fmtMoney(doc.total - c.detraccion)}</span></div>
-        </> : null}
+      </table></div>
+      <div className="evitar-corte mt-3 flex flex-col-reverse gap-4 sm:flex-row sm:items-start">
+        <div className="flex-1 space-y-2">
+          <p className="rounded border border-slate-300 px-3 py-2 text-[11px] font-semibold dark:border-slate-700">{enLetras(doc.total, moneda)}</p>
+          {q?.observaciones && <p className="rounded border border-slate-300 px-3 py-2 text-[11px] dark:border-slate-700"><b>Condiciones:</b> {q.observaciones}</p>}
+        </div>
+        <table className="w-64 text-xs">
+          <tbody>
+            {descTotal > 0 && <tr><td className="py-0.5 text-slate-500">Descuentos</td><td className="text-right tabular-nums">−{fmtMoney(descTotal)}</td></tr>}
+            <tr><td className="py-0.5 text-slate-500">Op. gravada</td><td className="text-right tabular-nums">{fmtMoney(doc.subtotal)}</td></tr>
+            <tr><td className="py-0.5 text-slate-500">IGV 18 %</td><td className="text-right tabular-nums">{fmtMoney(doc.igv)}</td></tr>
+            <tr className="text-sm font-bold"><td className="border-t-2 border-slate-800 pt-1 dark:border-slate-300">IMPORTE TOTAL</td><td className="border-t-2 border-slate-800 pt-1 text-right tabular-nums dark:border-slate-300">{fmtMoney(doc.total)}</td></tr>
+            {c?.detraccion ? <>
+              <tr className="text-amber-700"><td className="py-0.5">Detracción {c.detraccion_pct ?? ""} %</td><td className="text-right tabular-nums">−{fmtMoney(c.detraccion)}</td></tr>
+              <tr className="font-semibold"><td>Neto al proveedor</td><td className="text-right tabular-nums">{fmtMoney(doc.total - c.detraccion)}</td></tr>
+            </> : null}
+          </tbody>
+        </table>
       </div>
-      {q?.observaciones && <p className="mt-4 rounded-lg bg-slate-50 p-3 text-xs text-slate-600 dark:bg-slate-800/50 dark:text-slate-300"><b>Condiciones:</b> {q.observaciones}</p>}
       {fiscal && (
-        <div className="mt-6 flex items-center gap-4 border-t border-slate-200 pt-4 dark:border-slate-800">
+        <div className="evitar-corte mt-5 flex items-center gap-4 rounded-lg border border-slate-300 p-3 dark:border-slate-700">
           {qr && <img src={qr} alt="Código QR SUNAT" className="h-24 w-24 bg-white p-1" />}
-          <div className="text-xs text-slate-500">
-            {v!.sunat_estado === "ACEPTADO" ? <>Representación impresa del comprobante electrónico, aceptado por SUNAT.{v!.sunat_hash && <> Resumen: {v!.sunat_hash}</>}<br />Consulta su validez en www.sunat.gob.pe</>
-              : <>Comprobante aún no enviado a SUNAT ({v!.sunat_estado?.toLowerCase() ?? "no enviado"}). Hasta que SUNAT lo acepte, es solo de uso interno.</>}
+          <div className="text-[11px] leading-relaxed text-slate-600 dark:text-slate-300">
+            {v!.sunat_estado === "ACEPTADO" ? <>Representación impresa de la {titDoc.toLowerCase()}, aceptada por SUNAT.{v!.sunat_hash && <><br />Código hash: {v!.sunat_hash}</>}<br />Consulte su validez en www.sunat.gob.pe</>
+              : <>Documento aún no enviado a SUNAT ({v!.sunat_estado?.toLowerCase() ?? "no enviado"}). Hasta su aceptación es solo de uso interno.</>}
           </div>
         </div>
       )}
+      {q && <Firmas izq={[emp?.razon_social ?? "Empresa", "Área comercial"]} der={["Aceptado por el cliente", tercero]} />}
+      <PieDoc>{emp?.razon_social} · RUC {emp?.ruc} · Documento generado el {fmtDate(today())}{v?.tipo_comprobante === "NOTA DE VENTA" ? " · Nota de venta: no es comprobante de pago." : ""}</PieDoc>
     </div>
   );
 }

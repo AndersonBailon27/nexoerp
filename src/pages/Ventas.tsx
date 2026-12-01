@@ -1,3 +1,4 @@
+import { imprimir } from "../lib/imprimir";
 import { useEffect, useMemo, useState } from "react";
 import { Ban, Eye, HandCoins, Mail, MessageCircle, Plus, Printer, Receipt, RotateCcw, Search, Send, TrendingUp, Users } from "lucide-react";
 import { DataTable } from "../components/DataTable";
@@ -289,7 +290,7 @@ export default function Ventas() {
           {integ.facturacion && ver.tipo_comprobante !== "NOTA DE VENTA" && ver.sunat_estado !== "ACEPTADO" && ver.estado === "EMITIDA" && <button className="btn-outline" disabled={enviando === ver.id} onClick={() => enviarSunat(ver)}><Send className="h-4 w-4" /> {enviando === ver.id ? "Enviando..." : "Enviar a SUNAT"}</button>}
           <a className="btn-outline" href={waLink(telefono(ver), mensajeComprobante(ver, emp?.razon_social))} target="_blank" rel="noreferrer"><MessageCircle className="h-4 w-4" /> WhatsApp</a>
           <a className="btn-outline" href={`mailto:${correo(ver)}?subject=${encodeURIComponent(`${ver.tipo_comprobante} ${ver.numero} · ${emp?.razon_social ?? ""}`)}&body=${encodeURIComponent(mensajeComprobante(ver, emp?.razon_social))}`}><Mail className="h-4 w-4" /> Correo</a>
-          <button className="btn-primary" onClick={() => window.print()}><Printer className="h-4 w-4" /> Imprimir / PDF</button>
+          <button className="btn-primary" onClick={imprimir}><Printer className="h-4 w-4" /> Imprimir / PDF</button>
         </>}>
         {ver && <>
           {ver.sunat_estado && ver.sunat_estado !== "NO ENVIADO" && <p className={cn("mb-3 rounded-lg px-3 py-2 text-xs", ver.sunat_estado === "ACEPTADO" ? "bg-emerald-50 text-emerald-800 dark:bg-emerald-500/10 dark:text-emerald-200" : "bg-amber-50 text-amber-800 dark:bg-amber-500/10 dark:text-amber-200")}>
