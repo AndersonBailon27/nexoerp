@@ -2,7 +2,7 @@
 // Estrategia: la página y el código se sirven desde la red y se guardan en caché como respaldo;
 // los recursos pesados del lector (pdf.js, Tesseract) se sirven desde caché una vez descargados.
 // Nunca se guardan en caché las llamadas a Supabase (tus datos siempre van en vivo).
-const CACHE = "nexoerp-v4";
+const CACHE = "nexoerp-v6";
 const PESADOS = /\/(pdfjs|tesseract)\//;
 
 self.addEventListener("install", (e) => { self.skipWaiting(); e.waitUntil(caches.open(CACHE).then((c) => c.addAll(["./", "./index.html", "./manifest.webmanifest", "./icon-192.png"]).catch(() => {}))); });
