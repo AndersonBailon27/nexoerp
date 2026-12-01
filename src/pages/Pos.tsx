@@ -197,9 +197,9 @@ export default function Pos() {
         <StatCard label="Yape, tarjeta y otros" value={fmtMoney(caja.otros_medios)} icon={<ShoppingBag className="h-4 w-4" />} tone="amber" />
       </div>
       <div className="grid gap-4 lg:grid-cols-[1fr_400px]">
-        <div className="card p-4">
+        <div className="card min-w-0 p-4">
           <div className="mb-3 flex flex-wrap gap-2">
-            <div className="relative min-w-[200px] flex-1"><Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" /><input autoFocus className="input pl-9" placeholder="Buscar producto o código..." value={q} onChange={(e) => setQ(e.target.value)}
+            <div className="relative min-w-0 flex-1"><Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" /><input autoFocus className="input pl-9" placeholder="Buscar producto o código..." value={q} onChange={(e) => setQ(e.target.value)}
               onKeyDown={(e) => { if (e.key !== "Enter") return; const p = buscarPorCodigo(productos.rows, q) ?? (lista.length === 1 ? lista[0] : undefined); if (p) { agregar(p.id); setQ(""); } }} /></div>
             <button className="btn-outline" onClick={() => setEscanear(true)} title="Escanear con la cámara"><ScanLine className="h-4 w-4" /> Escanear</button>
           </div>
@@ -219,7 +219,7 @@ export default function Pos() {
           </div>
         </div>
 
-        <div className="card flex flex-col p-4">
+        <div className="card flex min-w-0 flex-col p-4">
           <p className="mb-2 font-semibold">Venta actual</p>
           <div className="max-h-[32vh] flex-1 space-y-1.5 overflow-y-auto">
             {carrito.map((i) => (

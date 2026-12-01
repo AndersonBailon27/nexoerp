@@ -71,25 +71,28 @@ export function calcularLiquidacion(e: Empleado, cese: string, motivo: string, v
   const asig = e.asignacion_familiar === "SI" ? round2(PARAMS.RMV * PARAMS.ASIG_FAMILIAR) : 0;
   const rc = e.sueldo + asig;
   const y = Number(cese.slice(0, 4)), m = Number(cese.slice(5, 7)), d = Number(cese.slice(8, 10));
+  // Día siguiente al cese: así un mes trabajado completo (del 1 al 30) cuenta como mes completo
+  const sigD = new Date(cese + "T12:00:00"); sigD.setDate(sigD.getDate() + 1);
+  const sig = sigD.toISOString().slice(0, 10);
   // Remuneración de los días trabajados del mes del cese
   const diasMes = Math.min(30, d);
   const remu = round2((rc / 30) * diasMes);
   // Gratificación trunca: meses completos del semestre (ene–jun o jul–dic)
   const iniSem = m <= 6 ? `${y}-01-01` : `${y}-07-01`;
   const desdeG = e.fecha_ingreso > iniSem ? e.fecha_ingreso : iniSem;
-  const mesesG = Math.min(6, mesesEntre(desdeG, cese));
+  const mesesG = Math.min(6, mesesEntre(desdeG, sig));
   const grati = round2((rc / 6) * mesesG);
   const bonif = round2(grati * PARAMS.BONIF_EXTRAORDINARIA);
   // CTS trunca: desde el último depósito (1 nov o 1 may) hasta el cese
   const iniCts = m >= 11 ? `${y}-11-01` : m >= 5 ? `${y}-05-01` : `${y - 1}-11-01`;
   const desdeC = e.fecha_ingreso > iniCts ? e.fecha_ingreso : iniCts;
-  const mesesC = mesesEntre(desdeC, cese);
+  const mesesC = mesesEntre(desdeC, sig);
   const intermedia = new Date(desdeC + "T12:00:00"); intermedia.setMonth(intermedia.getMonth() + mesesC);
-  const diasC = Math.min(30, Math.max(0, diasEntre(intermedia.toISOString().slice(0, 10), cese)));
+  const diasC = Math.min(29, Math.max(0, diasEntre(intermedia.toISOString().slice(0, 10), cese)));
   const compCts = rc + rc / 6;
   const cts = round2((compCts / 12) * mesesC + (compCts / 360) * diasC);
   // Vacaciones: no gozadas de años completos + truncas por los meses desde el último aniversario
-  const sv = saldoVacaciones(e, vacaciones, cese);
+  const sv = saldoVacaciones(e, vacaciones, sig);
   const vacPend = round2((rc / 30) * sv.disponibles);
   const vacTruncas = round2((rc / 12) * sv.mesesTruncos);
   // Aporte de pensión (ONP/AFP) sobre remuneración, vacaciones y gratificación; la CTS y la bonificación extraordinaria no aportan

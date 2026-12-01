@@ -1,4 +1,4 @@
-import type { Gasto, Almacen, Auditoria, Caja, OrdenCompra, Traslado, Cliente, Compra, Cotizacion, Empleado, Empresa, Item, Kardex, MovFinanza, Pago, Perfil, Planilla, Producto, Proveedor, Venta } from "./types";
+import type { Activo, Asistencia, CuentaBancaria, Lote, MovimientoBanco, Presupuesto, Vacacion, Gasto, Almacen, Auditoria, Caja, OrdenCompra, Traslado, Cliente, Compra, Cotizacion, Empleado, Empresa, Item, Kardex, MovFinanza, Pago, Perfil, Planilla, Producto, Proveedor, Venta } from "./types";
 import { calcular, totales } from "./planilla";
 import { desglose, round2 } from "./utils";
 
@@ -81,6 +81,7 @@ export function buildSeed() {
     fecha_ingreso: String(fecha_ingreso), estado: "ACTIVO" as const, created_at: iso(now),
     sistema_pension: (["AFP Integra", "ONP", "AFP Prima", "AFP Habitat", "ONP"] as const)[i],
     asignacion_familiar: (["SI", "SI", "NO", "SI", "NO"] as const)[i],
+    email: ([null, "contabilidad@nexoerp.pe", "almacen@nexoerp.pe", "ventas@nexoerp.pe", null] as const)[i], fecha_cese: null,
   }));
 
   const kardex: Kardex[] = [];
@@ -297,11 +298,68 @@ export function buildSeed() {
     g(12, "ventas@nexoerp.pe", "Diana Flores", "OTRO", null, null, "Colectivo", "Pasaje a Mala sin comprobante", "Movilidad y taxis", 8, "RECHAZADO", { observacion: "Sin comprobante: adjunta una foto o declaración jurada de movilidad" }),
   ];
 
+  // Productos con código de barras, precio por mayor y control de lotes
+  productos.forEach((p, i) => {
+    p.codigo_barras = `7750${String(100000 + i * 7919).slice(-6)}${i % 10}${(i * 3) % 10}`;
+    if (i % 3 === 0) { p.precio_mayorista = round2(p.precio_venta * 0.9); p.cantidad_mayorista = 12; }
+    p.maneja_lotes = ["Lácteos", "Conservas"].includes(p.categoria);
+  });
+  const lotes: Lote[] = [];
+  productos.filter((p) => p.maneja_lotes && p.stock > 0).forEach((p, i) => {
+    const a = Math.ceil(p.stock * 0.4), b = p.stock - a;
+    const v1 = new Date(now.getTime() + (i % 3 === 0 ? -5 : 18 + i * 3) * 86400000), v2 = new Date(now.getTime() + (120 + i * 10) * 86400000);
+    lotes.push({ id: id("lot"), producto_id: p.id, producto_nombre: p.nombre, lote: `L${2600 + i}A`, vencimiento: ymd(v1), cantidad: a, inicial: a + 10, referencia: "Compra anterior", created_at: iso(now) });
+    if (b > 0) lotes.push({ id: id("lot"), producto_id: p.id, producto_nombre: p.nombre, lote: `L${2700 + i}B`, vencimiento: ymd(v2), cantidad: b, inicial: b, referencia: "Compra anterior", created_at: iso(now) });
+  });
+  const cli0 = clientes.find((c) => c.tipo_doc === "RUC");
+  if (cli0) cli0.lista_precio = "MAYORISTA";
+
+  // Bancos: cuenta corriente con movimientos (algunos coinciden con el flujo de caja y otros no)
+  const cuentas_bancarias: CuentaBancaria[] = [
+    { id: "cta-bcp", banco: "BCP", nombre: "Cta. corriente soles", numero: "191-2345678-0-12", cci: "00219100234567801254", moneda: "PEN", saldo_inicial: 48000, activa: true, created_at: iso(now) },
+    { id: "cta-bbva", banco: "BBVA", nombre: "Cta. dólares", numero: "0011-0123-0100045678", cci: null, moneda: "USD", saldo_inicial: 2500, activa: true, created_at: iso(now) },
+  ];
+  const movimientos_banco: MovimientoBanco[] = finanzas.filter((f) => f.fecha >= ymd(new Date(now.getTime() - 20 * 86400000)) && /Cobranzas|Pago a proveedores/.test(f.categoria)).slice(0, 8)
+    .map((f, i) => ({ id: id("mb"), cuenta_id: "cta-bcp", fecha: f.fecha, descripcion: f.tipo === "INGRESO" ? `ABONO TRANSF ${f.descripcion.split("·")[1]?.trim().slice(0, 18).toUpperCase() ?? "CLIENTE"}` : `PAGO PROVEEDOR ${String(400000 + i * 77)}`, monto: f.tipo === "INGRESO" ? f.monto : -f.monto, referencia: String(810000 + i * 13), conciliado: i < 3, finanza_id: i < 3 ? f.id : null, created_at: iso(now) }));
+  movimientos_banco.push(
+    { id: id("mb"), cuenta_id: "cta-bcp", fecha: ymd(new Date(now.getTime() - 2 * 86400000)), descripcion: "COMISION MANTENIMIENTO", monto: -18, referencia: null, conciliado: false, finanza_id: null, created_at: iso(now) },
+    { id: id("mb"), cuenta_id: "cta-bcp", fecha: ymd(new Date(now.getTime() - 2 * 86400000)), descripcion: "ITF", monto: -0.75, referencia: null, conciliado: false, finanza_id: null, created_at: iso(now) },
+  );
+
+  // Presupuesto del mes
+  const per = ymd(now).slice(0, 7);
+  const presupuestos: Presupuesto[] = [["Ventas", "INGRESO", 30000], ["Compras", "EGRESO", 12000], ["Planilla", "EGRESO", 11500], ["Alquiler", "EGRESO", 2500], ["Servicios", "EGRESO", 650], ["Transporte y fletes", "EGRESO", 1500], ["Combustible", "EGRESO", 300], ["Movilidad y taxis", "EGRESO", 150]]
+    .map(([categoria, tipo, monto]) => ({ id: id("pre"), periodo: per, categoria: String(categoria), tipo: tipo as "INGRESO" | "EGRESO", monto: Number(monto), created_at: iso(now) }));
+
+  // Activos fijos
+  const activos: Activo[] = [
+    ["AF-0001", "Laptop Lenovo ThinkPad (gerencia)", "Equipos de cómputo", "2025-03-12", 4200, 25, "Oficina", "Luis Ramos"],
+    ["AF-0002", "Moto Honda CGL 125 (reparto)", "Vehículos de transporte", "2024-08-20", 7800, 20, "Almacén", "Kevin Salazar"],
+    ["AF-0003", "Estantería metálica industrial", "Muebles y enseres", "2023-11-05", 3600, 10, "Almacén principal", "Jorge Quispe"],
+    ["AF-0004", "Impresora térmica de tickets", "Equipos de cómputo", "2026-02-02", 650, 25, "Tienda Mala", "Diana Flores"],
+  ].map(([codigo, nombre, tipo, f, costo, tasa, ubicacion, responsable]) => ({ id: id("act"), codigo: String(codigo), nombre: String(nombre), tipo: String(tipo), fecha_adquisicion: String(f), costo: Number(costo), tasa: Number(tasa), valor_residual: 0, ubicacion: String(ubicacion), responsable: String(responsable), estado: "ACTIVO" as const, fecha_baja: null, created_at: iso(now) }));
+
+  // Asistencia de los últimos días hábiles y vacaciones
+  const asistencias: Asistencia[] = [];
+  for (let d = 1; d <= 12; d++) {
+    const f = new Date(now.getTime() - d * 86400000);
+    if (f.getDay() === 0) continue;
+    empleados.forEach((e, i) => {
+      const r = (d * 7 + i * 3) % 13;
+      const estado: Asistencia["estado"] = r === 0 ? "FALTA" : r < 3 ? "TARDANZA" : "PRESENTE";
+      asistencias.push({ id: id("asi"), empleado_id: e.id, empleado_nombre: e.nombres, fecha: ymd(f), entrada: estado === "FALTA" ? null : estado === "TARDANZA" ? `08:${15 + r * 4}` : `07:${50 + (i % 9)}`, salida: estado === "FALTA" ? null : `17:${String(5 + i * 4).padStart(2, "0")}`, estado, observacion: null, created_at: iso(f) });
+    });
+  }
+  const vacaciones: Vacacion[] = [
+    { id: id("vac"), empleado_id: empleados[0].id, empleado_nombre: empleados[0].nombres, desde: "2026-02-02", hasta: "2026-02-16", dias: 15, estado: "APROBADA", motivo: "Vacaciones de verano", solicitado_por: "admin@nexoerp.pe", created_at: iso(now) },
+    { id: id("vac"), empleado_id: empleados[3].id, empleado_nombre: empleados[3].nombres, desde: ymd(new Date(now.getTime() + 20 * 86400000)), hasta: ymd(new Date(now.getTime() + 29 * 86400000)), dias: 10, estado: "PENDIENTE", motivo: "Viaje familiar", solicitado_por: "ventas@nexoerp.pe", created_at: iso(now) },
+  ];
+
   const byDesc = <T extends { created_at?: string }>(a: T[]) => [...a].sort((x, y) => (y.created_at ?? "").localeCompare(x.created_at ?? ""));
   return {
     empresa, clientes, proveedores, productos, empleados,
     ventas: byDesc(ventas), compras: byDesc(compras), kardex: byDesc(kardex), finanzas: byDesc(finanzas),
     pagos: byDesc(pagos), planillas: byDesc(planillas), cotizaciones: byDesc(cotizaciones), perfiles,
-    almacenes, traslados, ordenes_compra: byDesc(ordenes_compra), cajas, auditoria, gastos,
+    almacenes, traslados, ordenes_compra: byDesc(ordenes_compra), cajas, auditoria, gastos, lotes, cuentas_bancarias, movimientos_banco, presupuestos, activos, asistencias, vacaciones, config_privada: [],
   };
 }
