@@ -50,8 +50,8 @@ export default function Finanzas() {
           </select>
           <button className="btn-primary" onClick={() => { setForm({ fecha: today(), tipo: "EGRESO", categoria: "Servicios", descripcion: "", monto: 0 }); setOpen(true); }}><Plus className="h-4 w-4" /> Registrar movimiento</button>
         </>} />
-      <div className="mb-6 grid gap-6 lg:grid-cols-3">
-        <div className="grid gap-4 lg:col-span-2 sm:grid-cols-3">
+      <div className="mb-6 grid gap-6 lg:grid-cols-3 [&>*]:min-w-0">
+        <div className="grid min-w-0 gap-4 lg:col-span-2 sm:grid-cols-3 [&>*]:min-w-0">
           <StatCard label="Ingresos" value={fmtMoney(ing)} icon={<ArrowUpCircle className="h-4 w-4" />} tone="green" />
           <StatCard label="Egresos" value={fmtMoney(egr)} icon={<ArrowDownCircle className="h-4 w-4" />} tone="red" />
           <StatCard label="Saldo" value={fmtMoney(ing - egr)} icon={<Scale className="h-4 w-4" />} tone={ing - egr >= 0 ? "brand" : "red"} hint={ing ? `Margen de caja ${(((ing - egr) / ing) * 100).toFixed(1)} %` : undefined} />

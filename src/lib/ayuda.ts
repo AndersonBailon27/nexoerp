@@ -13,7 +13,7 @@ export const NOMBRES: Record<string, string> = {
   "/clientes": "Clientes", "/cuentas": "Cobrar y pagar", "/productos": "Productos", "/kardex": "Kardex", "/compras": "Compras", "/ordenes": "Órdenes de compra",
   "/proveedores": "Proveedores", "/almacenes": "Almacenes", "/lotes": "Lotes y vencimientos", "/finanzas": "Flujo de caja", "/bancos": "Bancos",
   "/detracciones": "Detracciones", "/presupuestos": "Presupuestos", "/activos": "Activos fijos", "/contabilidad": "Contabilidad", "/reportes": "Reportes",
-  "/empleados": "Empleados", "/planillas": "Planillas", "/personal": "Asistencia y vacaciones", "/usuarios": "Usuarios y roles", "/auditoria": "Historial de cambios", "/configuracion": "Configuración",
+  "/rrhh": "Panel de RR.HH.", "/empleados": "Empleados y legajo", "/planillas": "Planillas y boletas", "/asistencia": "Asistencia", "/vacaciones": "Vacaciones y permisos", "/adelantos": "Adelantos y préstamos", "/liquidaciones": "Liquidaciones", "/usuarios": "Usuarios y roles", "/auditoria": "Historial de cambios", "/configuracion": "Configuración",
 };
 
 export const TEMAS: Tema[] = [
@@ -147,13 +147,25 @@ Valida siempre los TXT con el programa PLE o el SIRE antes de presentarlos.` },
 1. Elige el periodo y el tipo (**Mensual**, **Gratificación** o **CTS**) y toca **Generar**. Se calculan AFP/ONP, EsSalud y el neto de cada trabajador.
 2. Revisa y toca **Marcar como pagada**: el pago entra al flujo de caja.
 3. Con el ícono de documento ves e imprimes la **boleta de pago** de cada trabajador.` },
-  { id: "empleados", titulo: "Registrar trabajadores", ruta: "/empleados", claves: "empleado empleados trabajador contratar ficha sueldo afp onp asignacion familiar",
-    texto: `En **Empleados** toca **Nuevo** y llena DNI, nombres, cargo, sueldo, fecha de ingreso, sistema de pensión (ONP o AFP) y si tiene asignación familiar. Escribe el **correo con el que entra al ERP** para que pueda usar Mi portal.` },
-  { id: "personal", titulo: "Asistencia, vacaciones y liquidación", ruta: "/personal", claves: "asistencia tardanza falta permiso vacaciones aprobar liquidacion cese renuncia beneficios sociales",
-    texto: `En **Asistencia y vacaciones**:
-- **Asistencia**: marca entrada/salida de cada trabajador o indica falta/permiso; abajo está el resumen del mes exportable.
-- **Vacaciones**: saldo de días de cada uno, registrar vacaciones y aprobar solicitudes.
-- **Liquidación**: elige trabajador y fecha de cese; calcula CTS, gratificación y vacaciones truncas. Imprímela y toca **Registrar cese y pago**.` },
+  { id: "rrhh", titulo: "Recursos humanos (RR.HH.)", ruta: "/rrhh", claves: "recursos humanos rrhh personal panel rrhh contratos por vencer cumpleanos legajo",
+    texto: `Todo lo del personal está en el grupo **Recursos humanos** del menú:
+- **Panel de RR.HH.**: trabajadores activos, costo de planilla, asistencia de hoy, contratos por vencer, cumpleaños y solicitudes por aprobar.
+- **Empleados y legajo** · **Asistencia** · **Vacaciones y permisos** · **Adelantos y préstamos** · **Planillas y boletas** · **Liquidaciones**.
+Lo usan el Administrador y el Contador; cada trabajador ve lo suyo en **Mi portal**.` },
+  { id: "empleados", titulo: "Registrar trabajadores (legajo)", ruta: "/empleados", claves: "empleado empleados trabajador contratar ficha legajo sueldo afp onp cuspp asignacion familiar contrato plazo fijo cuenta sueldo banco emergencia",
+    texto: `En **Empleados y legajo** toca **Nuevo empleado**. El formulario va por secciones: datos personales, datos laborales (cargo, área, **tipo de contrato** y fin si es a plazo fijo), remuneración y pensión (ONP/AFP, CUSPP), **cuenta sueldo** y **contacto de emergencia**.
+Escribe el **correo con el que entra al ERP** para que use Mi portal. Con el ícono de credencial imprimes la **ficha del trabajador** para firmar.` },
+  { id: "asistencia", titulo: "Asistencia y tardanzas", ruta: "/asistencia", claves: "asistencia tardanza tardanzas falta faltas marcar entrada salida",
+    texto: `En **Asistencia** marca entrada y salida de cada trabajador o indica falta, permiso o vacaciones. Pasada la tolerancia cuenta como tardanza. A la derecha está el resumen del mes, exportable a Excel. Cada trabajador también puede marcar desde **Mi portal**.` },
+  { id: "vacaciones", titulo: "Vacaciones, permisos y descansos médicos", ruta: "/vacaciones", claves: "vacaciones permiso permisos descanso medico licencia aprobar solicitud saldo",
+    texto: `En **Vacaciones y permisos** ves el saldo de vacaciones de cada uno (30 días por año completo) y apruebas o rechazas solicitudes. Con **Registrar** eliges el tipo: vacaciones, permiso, descanso médico o licencia. Solo las vacaciones descuentan del saldo.` },
+  { id: "adelantos", titulo: "Adelantos de sueldo y préstamos", ruta: "/adelantos", claves: "adelanto adelantos prestamo prestamos cuota cuotas descuento planilla",
+    texto: `El trabajador lo pide desde **Mi portal** (o RR.HH. lo registra en **Adelantos y préstamos**).
+1. Toca ✓ para **aprobar**: eliges cómo se entrega y sale de caja.
+2. La cuota se **descuenta sola** en la planilla mensual y aparece en la boleta como "Adelantos / préstamos".
+3. Si el trabajador cesa, el saldo se descuenta de su **liquidación**. Con el ojo imprimes la constancia para firmar.` },
+  { id: "personal", titulo: "Liquidación de beneficios sociales", ruta: "/liquidaciones", claves: "liquidacion liquidaciones cese renuncia despido beneficios sociales cts trunca",
+    texto: `En **Liquidaciones** elige trabajador, fecha de cese y motivo; calcula CTS, gratificación y vacaciones truncas y descuenta adelantos pendientes. Imprímela y toca **Registrar cese y pago**.` },
 
   // ---------------- Sistema ----------------
   { id: "usuarios", titulo: "Usuarios, roles y nombres", ruta: "/usuarios", claves: "usuario usuarios rol roles permiso acceso nuevo usuario registrar trabajador aprobar nombre",
@@ -185,7 +197,7 @@ const GUIA_ROL: Record<Exclude<Rol, "Pendiente">, string> = {
   Administrador: `Como **Administrador** ves todo el sistema. Tu día a día:
 1. **Panel principal**: revisa "Requiere tu atención" (cobros vencidos, detracciones, stock bajo, gastos por aprobar…).
 2. **Usuarios y roles**: aprueba a las personas nuevas y asígnales su rol.
-3. **Gastos** y **Asistencia y vacaciones**: aprueba lo que piden tus trabajadores.
+3. **Gastos** y **Recursos humanos**: aprueba lo que piden tus trabajadores.
 4. **Configuración**: datos de la empresa, SUNAT y copia de seguridad semanal.
 5. **Historial de cambios**: controla quién modificó qué.`,
   Vendedor: `Como **Vendedor** tu trabajo es vender y cobrar. Usarás:
@@ -210,7 +222,7 @@ const GUIA_ROL: Record<Exclude<Rol, "Pendiente">, string> = {
 3. **Detracciones**: depósitos y constancias.
 4. **Compras** y **Ventas**: revisión de comprobantes.
 5. **Presupuestos**, **Activos fijos** y **Reportes**.
-6. **Empleados**, **Planillas** y **Asistencia y vacaciones**.
+6. **Recursos humanos**: empleados, asistencia, vacaciones y permisos, adelantos, planillas y liquidaciones.
 7. **Gastos**: aprueba y reembolsa lo que rinden los trabajadores.`,
 };
 

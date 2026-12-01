@@ -1,3 +1,4 @@
+import { useSoloLectura } from "../lib/auth";
 import { imprimir } from "../lib/imprimir";
 import { useEffect, useMemo, useState } from "react";
 import { Ban, Eye, HandCoins, Mail, MessageCircle, Plus, Printer, Receipt, RotateCcw, Search, Send, TrendingUp, Users } from "lucide-react";
@@ -28,6 +29,7 @@ export function mensajeComprobante(v: Venta, empresa?: string) {
 }
 
 export default function Ventas() {
+  const lectura = useSoloLectura();
   const { rows, loading, reload } = useTable("ventas");
   const clientes = useTable("clientes");
   const productos = useTable("productos");
@@ -171,7 +173,7 @@ export default function Ventas() {
 
   return (
     <>
-      <PageHeader title="Ventas" subtitle="Emite boletas, facturas, notas de venta y notas de crédito." actions={<button className="btn-primary" onClick={() => { reset(); setNueva(true); }}><Plus className="h-4 w-4" /> Nueva venta</button>} />
+      <PageHeader title="Ventas" subtitle={lectura ? "Consulta de comprobantes emitidos (solo lectura para tu rol)." : "Emite boletas, facturas, notas de venta y notas de crédito."} actions={lectura ? <span className="inline-flex items-center gap-1.5 rounded-lg bg-slate-100 px-3 py-2 text-xs font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300"><Eye className="h-4 w-4" /> Solo consulta</span> : <button className="btn-primary" onClick={() => { reset(); setNueva(true); }}><Plus className="h-4 w-4" /> Nueva venta</button>} />
       <div className="mb-4 grid gap-4 sm:grid-cols-3">
         <StatCard label="Ventas del mes (neto)" value={fmtMoney(totalMes)} icon={<TrendingUp className="h-4 w-4" />} tone="green" hint={`${conVenta.length} comprobantes`} />
         <StatCard label="Ticket promedio" value={fmtMoney(conVenta.length ? conVenta.reduce((a, v) => a + enSoles(v.total, v), 0) / conVenta.length : 0)} icon={<Receipt className="h-4 w-4" />} />
@@ -196,12 +198,12 @@ export default function Ventas() {
         ]}
         actions={(r) => (
           <>
-            {saldoDe(r) > 0 && <button className="btn-ghost p-1.5 text-emerald-600" title="Registrar cobro" onClick={() => setCobrar(r)}><HandCoins className="h-4 w-4" /></button>}
-            {integ.facturacion && r.estado === "EMITIDA" && r.tipo_comprobante !== "NOTA DE VENTA" && r.sunat_estado !== "ACEPTADO" &&
+            {!lectura && saldoDe(r) > 0 && <button className="btn-ghost p-1.5 text-emerald-600" title="Registrar cobro" onClick={() => setCobrar(r)}><HandCoins className="h-4 w-4" /></button>}
+            {!lectura && integ.facturacion && r.estado === "EMITIDA" && r.tipo_comprobante !== "NOTA DE VENTA" && r.sunat_estado !== "ACEPTADO" &&
               <button className="btn-ghost p-1.5 text-brand-600" title="Enviar a SUNAT" disabled={enviando === r.id} onClick={() => enviarSunat(r)}><Send className="h-4 w-4" /></button>}
             <button className="btn-ghost p-1.5" title="Ver" onClick={() => setVer(r)}><Eye className="h-4 w-4" /></button>
-            {r.estado === "EMITIDA" && (r.tipo_comprobante === "FACTURA" || r.tipo_comprobante === "BOLETA") && <button className="btn-ghost p-1.5 text-amber-600" title="Devolución / nota de crédito" onClick={() => abrirNC(r)}><RotateCcw className="h-4 w-4" /></button>}
-            {r.estado === "EMITIDA" && <button className="btn-ghost p-1.5 text-red-500" title="Anular" onClick={() => anular(r)}><Ban className="h-4 w-4" /></button>}
+            {!lectura && r.estado === "EMITIDA" && (r.tipo_comprobante === "FACTURA" || r.tipo_comprobante === "BOLETA") && <button className="btn-ghost p-1.5 text-amber-600" title="Devolución / nota de crédito" onClick={() => abrirNC(r)}><RotateCcw className="h-4 w-4" /></button>}
+            {!lectura && r.estado === "EMITIDA" && <button className="btn-ghost p-1.5 text-red-500" title="Anular" onClick={() => anular(r)}><Ban className="h-4 w-4" /></button>}
           </>
         )} />
 
@@ -285,9 +287,9 @@ export default function Ventas() {
 
       <Modal open={!!ver} onClose={() => setVer(null)} title={ver ? `Comprobante ${ver.numero}` : ""} size="lg"
         footer={ver && <>
-          {ver.estado === "EMITIDA" && ver.tipo_comprobante !== "NOTA DE CREDITO" && <button className="btn-outline text-red-600" onClick={() => anular(ver)}><Ban className="h-4 w-4" /> Anular</button>}
-          {ver.estado === "EMITIDA" && (ver.tipo_comprobante === "FACTURA" || ver.tipo_comprobante === "BOLETA") && <button className="btn-outline" onClick={() => abrirNC(ver)}><RotateCcw className="h-4 w-4" /> Devolución</button>}
-          {integ.facturacion && ver.tipo_comprobante !== "NOTA DE VENTA" && ver.sunat_estado !== "ACEPTADO" && ver.estado === "EMITIDA" && <button className="btn-outline" disabled={enviando === ver.id} onClick={() => enviarSunat(ver)}><Send className="h-4 w-4" /> {enviando === ver.id ? "Enviando..." : "Enviar a SUNAT"}</button>}
+          {!lectura && ver.estado === "EMITIDA" && ver.tipo_comprobante !== "NOTA DE CREDITO" && <button className="btn-outline text-red-600" onClick={() => anular(ver)}><Ban className="h-4 w-4" /> Anular</button>}
+          {!lectura && ver.estado === "EMITIDA" && (ver.tipo_comprobante === "FACTURA" || ver.tipo_comprobante === "BOLETA") && <button className="btn-outline" onClick={() => abrirNC(ver)}><RotateCcw className="h-4 w-4" /> Devolución</button>}
+          {!lectura && integ.facturacion && ver.tipo_comprobante !== "NOTA DE VENTA" && ver.sunat_estado !== "ACEPTADO" && ver.estado === "EMITIDA" && <button className="btn-outline" disabled={enviando === ver.id} onClick={() => enviarSunat(ver)}><Send className="h-4 w-4" /> {enviando === ver.id ? "Enviando..." : "Enviar a SUNAT"}</button>}
           <a className="btn-outline" href={waLink(telefono(ver), mensajeComprobante(ver, emp?.razon_social))} target="_blank" rel="noreferrer"><MessageCircle className="h-4 w-4" /> WhatsApp</a>
           <a className="btn-outline" href={`mailto:${correo(ver)}?subject=${encodeURIComponent(`${ver.tipo_comprobante} ${ver.numero} · ${emp?.razon_social ?? ""}`)}&body=${encodeURIComponent(mensajeComprobante(ver, emp?.razon_social))}`}><Mail className="h-4 w-4" /> Correo</a>
           <button className="btn-primary" onClick={imprimir}><Printer className="h-4 w-4" /> Imprimir / PDF</button>

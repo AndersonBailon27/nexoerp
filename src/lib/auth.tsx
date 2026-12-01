@@ -1,3 +1,4 @@
+import { useLocation } from "react-router-dom";
 import { createContext, ReactNode, useCallback, useContext, useEffect, useState } from "react";
 import { supabase } from "./supabase";
 import * as db from "./db";
@@ -28,12 +29,24 @@ export const PERMISOS: Record<Rol, string[]> = {
   Administrador: ["*"],
   Vendedor: ["/", "/mi-portal", "/gastos", "/pos", "/ventas", "/cotizaciones", "/clientes", "/cuentas", "/productos", "/kardex"],
   "Almacén": ["/", "/mi-portal", "/gastos", "/lotes", "/compras", "/ordenes", "/proveedores", "/productos", "/almacenes", "/kardex"],
-  Contador: ["/", "/mi-portal", "/gastos", "/bancos", "/presupuestos", "/activos", "/personal", "/ventas", "/compras", "/detracciones", "/finanzas", "/cuentas", "/contabilidad", "/reportes", "/empleados", "/planillas"],
+  Contador: ["/", "/mi-portal", "/gastos", "/bancos", "/presupuestos", "/activos", "/rrhh", "/asistencia", "/vacaciones", "/adelantos", "/liquidaciones", "/ventas", "/compras", "/detracciones", "/finanzas", "/cuentas", "/contabilidad", "/reportes", "/empleados", "/planillas"],
   Pendiente: [],
 };
 /** Quién aprueba y reembolsa los gastos rendidos por los trabajadores. */
 export const apruebaGastos = (rol: Rol | undefined) => rol === "Administrador" || rol === "Contador";
 export const puede = (rol: Rol | undefined, ruta: string) => !!rol && (PERMISOS[rol].includes("*") || PERMISOS[rol].includes(ruta));
+/** Módulos compartidos que ciertos roles solo pueden CONSULTAR (no crear, editar, anular ni eliminar). */
+export const SOLO_LECTURA: Partial<Record<Rol, string[]>> = {
+  Vendedor: ["/productos", "/kardex"],
+  Contador: ["/ventas"],
+};
+export const soloLectura = (rol: Rol | undefined, ruta: string) => !!rol && (SOLO_LECTURA[rol]?.includes(ruta) ?? false);
+/** true si el usuario actual solo puede ver (no modificar) el módulo abierto. */
+export function useSoloLectura() {
+  const { user } = useContext(AuthCtx);
+  const { pathname } = useLocation();
+  return soloLectura(user?.rol, pathname);
+}
 
 const toUser = (p: Perfil): User => ({ email: p.email, nombre: p.nombre || p.email.split("@")[0], rol: p.rol, activo: p.activo });
 

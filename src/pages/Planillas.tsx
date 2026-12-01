@@ -4,10 +4,9 @@ import { Banknote, Calculator, Eye, FileText, Printer, Trash2, Users } from "luc
 import { Membrete, Datos, Firmas, PieDoc, th, td, useEmpresa } from "../components/Documento";
 import { Badge, Field, Modal, PageHeader, StatCard, useUI } from "../components/ui";
 import { DataTable } from "../components/DataTable";
-import * as db from "../lib/db";
 import { useTable } from "../lib/hooks";
-import { generarPlanilla, pagarPlanilla } from "../lib/ops";
-import { calcular, PARAMS, semestre, TIPOS, totales } from "../lib/planilla";
+import { eliminarPlanilla, generarPlanilla, pagarPlanilla } from "../lib/ops";
+import { aplicarAdelantos, calcular, PARAMS, semestre, TIPOS, totalAdelantos, totales } from "../lib/planilla";
 import type { LineaPlanilla, Planilla } from "../lib/types";
 import { cn, enLetras, exportCSV, fmtDate, fmtMoney, today } from "../lib/utils";
 
@@ -27,7 +26,7 @@ function TablaPlanilla({ lineas, tipo, onBoleta }: { lineas: LineaPlanilla[]; ti
             <th className="th text-right">Asig. fam.</th>
             {tipo !== "MENSUAL" && <th className="th text-right">{cts ? "1/6 grati." : "Bonif. 9 %"}</th>}
             <th className="th text-right">{cts ? "CTS" : "Bruto"}</th>
-            {!cts && <th className="th text-right">Pensión</th>}
+            {!cts && <th className="th text-right">Descuentos</th>}
             {!cts && <th className="th text-right">Neto</th>}
             {tipo === "MENSUAL" && <th className="th text-right">EsSalud</th>}
             {onBoleta && <th className="th" />}
@@ -42,7 +41,7 @@ function TablaPlanilla({ lineas, tipo, onBoleta }: { lineas: LineaPlanilla[]; ti
               <td className="td text-right tabular-nums">{fmtMoney(l.asignacion)}</td>
               {tipo !== "MENSUAL" && <td className="td text-right tabular-nums">{fmtMoney(l.bonificacion)}</td>}
               <td className="td text-right font-medium tabular-nums">{fmtMoney(l.bruto)}</td>
-              {!cts && <td className="td text-right tabular-nums text-red-600">−{fmtMoney(l.descuentos)}</td>}
+              {!cts && <td className="td text-right tabular-nums text-red-600">−{fmtMoney(l.descuentos)}{l.adelantos ? <p className="text-[11px] text-slate-400">incl. adelanto {fmtMoney(l.adelantos)}</p> : null}</td>}
               {!cts && <td className="td text-right font-semibold tabular-nums">{fmtMoney(l.neto)}</td>}
               {tipo === "MENSUAL" && <td className="td text-right tabular-nums text-slate-500">{fmtMoney(l.essalud)}</td>}
               {onBoleta && <td className="td text-right"><button className="btn-ghost p-1.5" title="Boleta de pago" onClick={() => onBoleta(l)}><FileText className="h-4 w-4" /></button></td>}
@@ -75,7 +74,8 @@ export function Boleta({ l, p, ingreso }: { l: LineaPlanilla; p: Pick<Planilla, 
     ...(p.tipo === "GRATIFICACION" ? [["Bonificación extraordinaria 9 % (Ley 30334)", l.bonificacion] as [string, number]] : []),
     ...(p.tipo === "CTS" ? [["1/6 de la gratificación", l.bonificacion] as [string, number]] : []),
   ];
-  const descuentos: [string, number][] = p.tipo === "CTS" ? [] : onp ? [["ONP 13 %", l.aporte]] : [["AFP aporte obligatorio 10 %", l.aporte], ["AFP prima de seguro", l.prima], ["AFP comisión", l.comision]];
+  const descuentos: [string, number][] = p.tipo === "CTS" ? [] : [...(onp ? [["ONP 13 %", l.aporte]] : [["AFP aporte obligatorio 10 %", l.aporte], ["AFP prima de seguro", l.prima], ["AFP comisión", l.comision]]) as [string, number][],
+    ...(l.adelantos ? [["Adelantos / préstamos", l.adelantos] as [string, number]] : [])];
   const aportes: [string, number][] = p.tipo === "MENSUAL" ? [["EsSalud 9 %", l.essalud]] : [];
   const n = Math.max(ingresos.length, descuentos.length, aportes.length, 1);
   const celda = (x?: [string, number], rojo = false, borde = false) => x
@@ -121,6 +121,7 @@ export function Boleta({ l, p, ingreso }: { l: LineaPlanilla; p: Pick<Planilla, 
 export default function Planillas() {
   const { rows, loading, reload } = useTable("planillas");
   const empleados = useTable("empleados");
+  const adelantos = useTable("adelantos");
   const { toast, confirm } = useUI();
   const d = new Date();
   const [periodo, setPeriodo] = useState(today().slice(0, 7));
@@ -129,7 +130,7 @@ export default function Planillas() {
   const [boleta, setBoleta] = useState<{ l: LineaPlanilla; p: Planilla } | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const preview = useMemo(() => calcular(empleados.rows, periodo, tipo), [empleados.rows, periodo, tipo]);
+  const preview = useMemo(() => aplicarAdelantos(calcular(empleados.rows, periodo, tipo), adelantos.rows, periodo, tipo), [empleados.rows, adelantos.rows, periodo, tipo]);
   const t = totales(preview);
   const existe = rows.some((p) => p.periodo === periodo && p.tipo === tipo);
   const activos = empleados.rows.filter((e) => e.estado === "ACTIVO").length;
@@ -139,17 +140,18 @@ export default function Planillas() {
 
   const generar = async () => {
     setBusy(true);
-    try { const p = await generarPlanilla(empleados.rows, periodo, tipo); toast("Planilla generada"); reload(); setVer(p); }
+    try { const p = await generarPlanilla(empleados.rows, periodo, tipo); toast("Planilla generada"); reload(); adelantos.reload(); setVer(p); }
     catch (e) { toast(e instanceof Error ? e.message : "Error", "error"); }
     finally { setBusy(false); }
   };
   const pagar = async (p: Planilla) => {
-    if (!(await confirm(`Se registrará un egreso de ${fmtMoney(p.total_bruto + p.total_essalud)} (remuneraciones + EsSalud) en Finanzas.`, false))) return;
+    const ade = totalAdelantos(p.detalle);
+    if (!(await confirm(`Se registrará un egreso de ${fmtMoney(p.total_bruto + p.total_essalud - ade)} (remuneraciones + EsSalud${ade ? `, menos ${fmtMoney(ade)} de adelantos ya entregados` : ""}) en Finanzas.`, false))) return;
     await pagarPlanilla(p); toast("Planilla pagada y registrada en Finanzas"); reload(); setVer(null);
   };
   const eliminar = async (p: Planilla) => {
     if (!(await confirm("¿Eliminar esta planilla calculada?"))) return;
-    await db.remove("planillas", p.id); toast("Planilla eliminada"); reload(); setVer(null);
+    await eliminarPlanilla(p); toast("Planilla eliminada"); reload(); adelantos.reload(); setVer(null);
   };
 
   return (

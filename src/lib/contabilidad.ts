@@ -78,7 +78,7 @@ export const txtPLE = (filas: FilaPLE[]) => filas.map((f) => f.campos.join("|") 
 
 export const CUENTAS: Record<string, string> = {
   "1011": "Caja", "1041": "Cuentas corrientes operativas", "1212": "Facturas, boletas y otros comprobantes por cobrar", "20111": "Mercaderías manufacturadas",
-  "40111": "IGV - Cuenta propia", "40114": "IGV - Régimen de retenciones", "40113": "IGV - Régimen de percepciones", "33": "Propiedad, planta y equipo", "3391": "Depreciación acumulada", "6814": "Depreciación de inmuebles, maquinaria y equipo", "1042": "Cuentas bancarias", "4031": "EsSalud", "4111": "Sueldos y salarios por pagar", "4170": "Administradoras de fondos de pensiones / ONP",
+  "40111": "IGV - Cuenta propia", "40114": "IGV - Régimen de retenciones", "40113": "IGV - Régimen de percepciones", "33": "Propiedad, planta y equipo", "3391": "Depreciación acumulada", "6814": "Depreciación de inmuebles, maquinaria y equipo", "1042": "Cuentas bancarias", "4031": "EsSalud", "1411": "Préstamos y adelantos al personal", "4111": "Sueldos y salarios por pagar", "4170": "Administradoras de fondos de pensiones / ONP",
   "4212": "Facturas, boletas y otros comprobantes por pagar", "6011": "Compra de mercaderías", "6111": "Variación de mercaderías",
   "6211": "Sueldos y salarios", "6271": "Régimen de prestaciones de salud (EsSalud)", "6311": "Transporte de carga", "6312": "Correos", "6313": "Alojamiento", "6314": "Alimentación", "6315": "Otros gastos de viaje", "632": "Asesoría y consultoría",
   "634": "Mantenimiento y reparaciones", "6352": "Alquiler de edificaciones", "636": "Servicios básicos", "6371": "Publicidad",
@@ -144,12 +144,14 @@ export function libroDiario(periodo: string, d: { ventas: Venta[]; compras: Comp
   }
   for (const pl of d.planillas.filter((x) => x.tipo === "MENSUAL" && x.periodo === periodo)) {
     const fin = `${periodo}-${String(new Date(Number(periodo.slice(0, 4)), Number(periodo.slice(5, 7)), 0).getDate()).padStart(2, "0")}`;
-    add(fin, `Planilla de remuneraciones ${periodo}`, `PLA-${periodo}`, [D("6211", pl.total_bruto), D("6271", pl.total_essalud), H("4031", pl.total_essalud), H("4170", pl.total_descuentos), H("4111", pl.total_neto)]);
+    const ade = Math.round(pl.detalle.reduce((a, l) => a + (l.adelantos ?? 0), 0) * 100) / 100;
+    add(fin, `Planilla de remuneraciones ${periodo}`, `PLA-${periodo}`, [D("6211", pl.total_bruto), D("6271", pl.total_essalud), H("4031", pl.total_essalud), H("4170", pl.total_descuentos - ade), ...(ade > 0 ? [H("1411", ade)] : []), H("4111", pl.total_neto)]);
   }
   // Pago de planillas y otros movimientos de caja que no vienen de un comprobante
   for (const f of d.finanzas.filter((x) => enMes(x.fecha))) {
     if (f.referencia && (refs.has(f.referencia) || d.pagos.some((p) => p.documento_numero === f.referencia))) continue;
     if (f.categoria === "Devoluciones") { add(f.fecha, f.descripcion, f.referencia ?? "", [D("1212", f.monto), H("1041", f.monto)]); continue; }
+    if (f.categoria === "Adelantos al personal") { add(f.fecha, f.descripcion, f.referencia ?? "", [D("1411", f.monto), H("1041", f.monto)]); continue; }
     if (f.categoria === "Planilla") { add(f.fecha, f.descripcion, f.referencia ?? "", [D("4111", f.monto), H("1041", f.monto)]); continue; }
     if (["Compras", "Ventas", "Pago a proveedores", "Cobranzas", "Anulaciones", "Detracciones", "Notas de crédito"].includes(f.categoria)) continue;
     if (f.tipo === "EGRESO") add(f.fecha, f.descripcion, f.referencia ?? "", [D(CUENTA_GASTO[f.categoria] ?? (f.categoria === "Servicios" ? "636" : "6599"), f.monto), H("1041", f.monto)]);

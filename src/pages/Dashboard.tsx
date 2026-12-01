@@ -93,7 +93,7 @@ export default function Dashboard() {
     apruebaGastos(user?.rol) && gastosPend.length && { ruta: "/gastos", tono: "amber" as const, texto: <><b>{gastosPend.length}</b> gasto(s) de trabajadores por aprobar o devolver ({fmtMoney(gastosPend.reduce((a, g) => a + g.total, 0))})</> },
     lotesVencidos.length && { ruta: "/lotes", tono: "red" as const, texto: <><b>{lotesVencidos.length}</b> lote(s) vencidos todavía en stock: retíralos para no venderlos</> },
     lotesPorVencer.length && { ruta: "/lotes", tono: "amber" as const, texto: <><b>{lotesPorVencer.length}</b> lote(s) vencen en los próximos 30 días</> },
-    vacPend.length && { ruta: "/personal", tono: "blue" as const, texto: <><b>{vacPend.length}</b> solicitud(es) de vacaciones por aprobar</> },
+    vacPend.length && { ruta: "/vacaciones", tono: "blue" as const, texto: <><b>{vacPend.length}</b> solicitud(es) de vacaciones por aprobar</> },
     sunatPend.length && { ruta: "/ventas", tono: "red" as const, texto: <><b>{sunatPend.length}</b> comprobante(s) con error o rechazados por SUNAT</> },
     cajaVieja.length && { ruta: "/pos", tono: "amber" as const, texto: <><b>{cajaVieja.length}</b> caja(s) quedaron abiertas desde un día anterior</> },
   ].filter((a): a is { ruta: string; tono: "red" | "amber" | "blue"; texto: JSX.Element } => !!a && puede(user?.rol, a.ruta));

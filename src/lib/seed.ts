@@ -1,4 +1,4 @@
-import type { Activo, Asistencia, CuentaBancaria, Lote, MovimientoBanco, Presupuesto, Vacacion, Gasto, Almacen, Auditoria, Caja, OrdenCompra, Traslado, Cliente, Compra, Cotizacion, Empleado, Empresa, Item, Kardex, MovFinanza, Pago, Perfil, Planilla, Producto, Proveedor, Venta } from "./types";
+import type { Activo, Adelanto, Asistencia, CuentaBancaria, Lote, MovimientoBanco, Presupuesto, Vacacion, Gasto, Almacen, Auditoria, Caja, OrdenCompra, Traslado, Cliente, Compra, Cotizacion, Empleado, Empresa, Item, Kardex, MovFinanza, Pago, Perfil, Planilla, Producto, Proveedor, Venta } from "./types";
 import { calcular, totales } from "./planilla";
 import { desglose, round2 } from "./utils";
 
@@ -70,6 +70,20 @@ export function buildSeed() {
     precio_compra: pc, precio_venta: Math.round(pv * 1.1 * 10) / 10, stock: 0, stock_minimo: min, created_at: iso(now),
   }));
 
+  const enDias = (d: number) => ymd(new Date(now.getTime() + d * 86400000));
+  const mesHoy = String(now.getMonth() + 1).padStart(2, "0");
+  const legajo = (i: number): Partial<Empleado> => ({
+    tipo_contrato: (["INDETERMINADO", "INDETERMINADO", "INDETERMINADO", "PLAZO FIJO", "PLAZO FIJO"] as const)[i],
+    fin_contrato: [null, null, null, enDias(75), enDias(18)][i],
+    fecha_nacimiento: ["1985-07-14", "1991-03-22", `1988-${mesHoy}-${String(Math.min(28, now.getDate() + 6)).padStart(2, "0")}`, "1998-11-03", `2001-${mesHoy}-${String(Math.max(1, now.getDate() - 3)).padStart(2, "0")}`][i],
+    telefono: ["987654321", "954123987", "965874123", "912345678", "998877665"][i],
+    direccion: ["Av. Los Próceres 456, Santiago de Surco", "Jr. Huáscar 1203, Jesús María", "Calle Las Gardenias 88, San Juan de Lurigancho", "Av. Universitaria 2150, Los Olivos", "Mz. B Lt. 12, Villa El Salvador"][i],
+    banco: ["BCP", "BBVA", "Interbank", "BCP", "Scotiabank"][i],
+    cuenta_sueldo: ["191-45879632-0-11", "0011-0234-0200123456", "898-3012345678", "191-72345689-0-55", "000-7456123"][i],
+    cuspp: ["584631LRVMG7", null, "602119JQMMA4", "694321DFCSO1", null][i],
+    contacto_emergencia: ["María Vega (esposa)", "Pedro Torres (padre)", "Rosa Mamani (madre)", "Carlos Flores (hermano)", "Elena Ruiz (madre)"][i],
+    telefono_emergencia: ["987000111", "954000222", "965000333", "912000444", "998000555"][i],
+  });
   const empleados: Empleado[] = [
     ["45879632", "Luis Alberto Ramos Vega", "Gerente General", "Gerencia", 2800, "2022-03-01"],
     ["70123456", "Ana Lucía Torres Medina", "Contadora", "Finanzas", 2000, "2023-01-16"],
@@ -82,6 +96,7 @@ export function buildSeed() {
     sistema_pension: (["AFP Integra", "ONP", "AFP Prima", "AFP Habitat", "ONP"] as const)[i],
     asignacion_familiar: (["SI", "SI", "NO", "SI", "NO"] as const)[i],
     email: ([null, "contabilidad@nexoerp.pe", "almacen@nexoerp.pe", "ventas@nexoerp.pe", null] as const)[i], fecha_cese: null,
+    ...legajo(i),
   }));
 
   const kardex: Kardex[] = [];
@@ -355,11 +370,17 @@ export function buildSeed() {
     { id: id("vac"), empleado_id: empleados[3].id, empleado_nombre: empleados[3].nombres, desde: ymd(new Date(now.getTime() + 20 * 86400000)), hasta: ymd(new Date(now.getTime() + 29 * 86400000)), dias: 10, estado: "PENDIENTE", motivo: "Viaje familiar", solicitado_por: "ventas@nexoerp.pe", created_at: iso(now) },
   ];
 
+  const adelantos: Adelanto[] = [
+    { id: id("ade"), empleado_id: empleados[4].id, empleado_nombre: empleados[4].nombres, fecha: enDias(-10), tipo: "PRÉSTAMO", monto: 600, cuotas: 3, cuota: 200, saldo: 600, motivo: "Reparación de su moto", estado: "APROBADO", solicitado_por: "admin@nexoerp.pe", descuentos: [], created_at: iso(now) },
+    { id: id("ade"), empleado_id: empleados[3].id, empleado_nombre: empleados[3].nombres, fecha: enDias(-1), tipo: "ADELANTO", monto: 300, cuotas: 1, cuota: 300, saldo: 300, motivo: "Gastos escolares", estado: "PENDIENTE", solicitado_por: "ventas@nexoerp.pe", descuentos: [], created_at: iso(now) },
+  ];
+  vacaciones.push({ id: id("vac"), empleado_id: empleados[2].id, empleado_nombre: empleados[2].nombres, desde: enDias(-2), hasta: enDias(1), dias: 4, estado: "APROBADA", motivo: "Descanso médico con certificado", solicitado_por: "almacen@nexoerp.pe", tipo: "DESCANSO MÉDICO", created_at: iso(now) });
+
   const byDesc = <T extends { created_at?: string }>(a: T[]) => [...a].sort((x, y) => (y.created_at ?? "").localeCompare(x.created_at ?? ""));
   return {
     empresa, clientes, proveedores, productos, empleados,
     ventas: byDesc(ventas), compras: byDesc(compras), kardex: byDesc(kardex), finanzas: byDesc(finanzas),
     pagos: byDesc(pagos), planillas: byDesc(planillas), cotizaciones: byDesc(cotizaciones), perfiles,
-    almacenes, traslados, ordenes_compra: byDesc(ordenes_compra), cajas, auditoria, gastos, lotes, cuentas_bancarias, movimientos_banco, presupuestos, activos, asistencias, vacaciones, config_privada: [],
+    almacenes, traslados, ordenes_compra: byDesc(ordenes_compra), cajas, auditoria, gastos, lotes, cuentas_bancarias, movimientos_banco, presupuestos, activos, asistencias, vacaciones, adelantos, config_privada: [],
   };
 }

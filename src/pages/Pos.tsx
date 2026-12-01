@@ -166,13 +166,34 @@ export default function Pos() {
         </div>
         <div className="card overflow-hidden">
           <p className="border-b border-slate-200 p-4 text-sm font-semibold dark:border-slate-800">Últimos cierres de caja</p>
+          {/* En celular: una tarjeta por cierre, sin deslizar hacia los costados */}
+          <div className="divide-y divide-slate-100 sm:hidden dark:divide-slate-800">
+            {misCajas.map((c: Caja) => (
+              <div key={c.id} className="space-y-2 p-4 text-sm">
+                <div className="flex items-start justify-between gap-2">
+                  <div><p className="font-semibold">{fmtDate(c.apertura.slice(0, 10))}</p><p className="text-xs text-slate-500">{new Date(c.apertura).toLocaleTimeString("es-PE", { hour: "2-digit", minute: "2-digit" })} – {c.cierre ? new Date(c.cierre).toLocaleTimeString("es-PE", { hour: "2-digit", minute: "2-digit" }) : "abierta"} · {c.usuario}</p></div>
+                  <Badge tone={!c.diferencia ? "green" : "red"}>{!c.diferencia ? "Cuadró" : `${(c.diferencia ?? 0) > 0 ? "Sobró" : "Faltó"} ${fmtMoney(Math.abs(c.diferencia ?? 0))}`}</Badge>
+                </div>
+                <div className="grid grid-cols-2 gap-x-4 gap-y-1 rounded-lg bg-slate-50 p-3 text-xs dark:bg-slate-800/50">
+                  <span className="text-slate-500">Monto inicial</span><span className="text-right tabular-nums">{fmtMoney(c.monto_inicial)}</span>
+                  <span className="text-slate-500">Ventas en efectivo</span><span className="text-right tabular-nums">{fmtMoney(c.ventas)}</span>
+                  <span className="text-slate-500">Yape, tarjeta y otros</span><span className="text-right tabular-nums">{fmtMoney(c.otros_medios)}</span>
+                  <span className="text-slate-500">Efectivo esperado</span><span className="text-right tabular-nums">{fmtMoney(c.esperado ?? 0)}</span>
+                  <span className="font-semibold">Efectivo contado</span><span className="text-right font-semibold tabular-nums">{fmtMoney(c.contado ?? 0)}</span>
+                </div>
+              </div>
+            ))}
+            {!misCajas.length && <p className="p-6 text-center text-sm text-slate-500">Aún no hay cierres</p>}
+          </div>
+          <div className="hidden overflow-x-auto sm:block">
           <table className="w-full text-sm">
-            <thead className="bg-slate-50 text-left text-xs text-slate-500 dark:bg-slate-800/50"><tr><th className="px-4 py-2">Fecha</th><th>Cajero</th><th className="text-right">Efectivo</th><th className="text-right">Otros medios</th><th className="text-right">Esperado</th><th className="text-right">Contado</th><th className="px-4 text-right">Diferencia</th></tr></thead>
+            <thead className="bg-slate-50 text-left text-xs text-slate-500 dark:bg-slate-800/50"><tr><th className="px-4 py-2">Fecha</th><th>Cajero</th><th className="text-right">Inicial</th><th className="text-right">Efectivo</th><th className="text-right">Otros medios</th><th className="text-right">Esperado</th><th className="text-right">Contado</th><th className="px-4 text-right">Diferencia</th></tr></thead>
             <tbody>{misCajas.map((c: Caja) => (
-              <tr key={c.id} className="border-t border-slate-100 dark:border-slate-800"><td className="px-4 py-2">{fmtDate(c.apertura.slice(0, 10))}</td><td className="text-slate-500">{c.usuario}</td><td className="text-right tabular-nums">{fmtMoney(c.ventas)}</td><td className="text-right tabular-nums">{fmtMoney(c.otros_medios)}</td><td className="text-right tabular-nums">{fmtMoney(c.esperado ?? 0)}</td><td className="text-right tabular-nums">{fmtMoney(c.contado ?? 0)}</td>
+              <tr key={c.id} className="border-t border-slate-100 dark:border-slate-800"><td className="px-4 py-2">{fmtDate(c.apertura.slice(0, 10))}</td><td className="text-slate-500">{c.usuario}</td><td className="text-right tabular-nums">{fmtMoney(c.monto_inicial)}</td><td className="text-right tabular-nums">{fmtMoney(c.ventas)}</td><td className="text-right tabular-nums">{fmtMoney(c.otros_medios)}</td><td className="text-right tabular-nums">{fmtMoney(c.esperado ?? 0)}</td><td className="text-right tabular-nums">{fmtMoney(c.contado ?? 0)}</td>
                 <td className="px-4 text-right"><Badge tone={!c.diferencia ? "green" : "red"}>{fmtMoney(c.diferencia ?? 0)}</Badge></td></tr>))}
-              {!misCajas.length && <tr><td colSpan={7} className="p-6 text-center text-slate-500">Aún no hay cierres</td></tr>}</tbody>
+              {!misCajas.length && <tr><td colSpan={8} className="p-6 text-center text-slate-500">Aún no hay cierres</td></tr>}</tbody>
           </table>
+          </div>
         </div>
       </div>
     </>

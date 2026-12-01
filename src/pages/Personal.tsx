@@ -5,25 +5,32 @@ import { Badge, Field, Modal, PageHeader, StatCard, useUI } from "../components/
 import * as db from "../lib/db";
 import { useAuth } from "../lib/auth";
 import { useTable } from "../lib/hooks";
-import { calcularLiquidacion, diasEntre, esTardanza, horaActual, HORA_INGRESO, Liquidacion, resumenAsistencia, saldoVacaciones } from "../lib/personal";
-import type { Asistencia, Empleado } from "../lib/types";
+import { calcularLiquidacion, diasEntre, esTardanza, horaActual, HORA_INGRESO, Liquidacion, resumenAsistencia, saldoVacaciones, TIPOS_AUSENCIA, TOLERANCIA_MIN } from "../lib/personal";
+import type { Asistencia, Empleado, TipoAusencia } from "../lib/types";
 import { cn, enLetras, exportCSV, fmtDate, fmtMoney, today } from "../lib/utils";
 import { Datos, Firmas, Membrete, PieDoc, td, th } from "../components/Documento";
 
-type Tab = "asistencia" | "vacaciones" | "liquidacion";
+export type Tab = "asistencia" | "vacaciones" | "liquidacion";
 
-/** Personal: asistencia diaria, vacaciones y liquidación de beneficios sociales. */
-export default function Personal() {
+const TITULOS: Record<Tab, [string, string]> = {
+  asistencia: ["Asistencia", `Control diario de entrada y salida (ingreso ${HORA_INGRESO}, tolerancia ${TOLERANCIA_MIN} min). Cada trabajador también puede marcar desde "Mi portal".`],
+  vacaciones: ["Vacaciones y permisos", "Saldo de vacaciones, permisos, descansos médicos y licencias. Aprueba lo que solicitan los trabajadores."],
+  liquidacion: ["Liquidaciones", "Cálculo de beneficios sociales al cese del trabajador: CTS, gratificación y vacaciones truncas."],
+};
+const TONO_TIPO: Record<string, "green" | "blue" | "amber" | "red" | "gray"> = { VACACIONES: "green", PERMISO: "blue", "DESCANSO MÉDICO": "red", LICENCIA: "amber" };
+
+/** Recursos humanos: asistencia diaria, vacaciones y permisos, y liquidación de beneficios sociales. */
+export default function Personal({ tab }: { tab: Tab }) {
   const { user } = useAuth();
   const empleados = useTable("empleados");
   const asistencias = useTable("asistencias");
   const vacaciones = useTable("vacaciones");
   const empresa = useTable("empresa");
+  const adelantos = useTable("adelantos");
   const { toast, confirm } = useUI();
-  const [tab, setTab] = useState<Tab>("asistencia");
   const [dia, setDia] = useState(today());
   const [mes, setMes] = useState(today().slice(0, 7));
-  const [nuevaVac, setNuevaVac] = useState<{ empleado_id: string; desde: string; hasta: string; motivo: string } | null>(null);
+  const [nuevaVac, setNuevaVac] = useState<{ empleado_id: string; desde: string; hasta: string; motivo: string; tipo: TipoAusencia } | null>(null);
   const [liqEmp, setLiqEmp] = useState("");
   const [cese, setCese] = useState(today());
   const [motivo, setMotivo] = useState("Renuncia voluntaria");
@@ -51,10 +58,10 @@ export default function Personal() {
   const guardarVac = async () => {
     const e = empleados.rows.find((x) => x.id === nuevaVac?.empleado_id);
     if (!nuevaVac || !e || !nuevaVac.desde || !nuevaVac.hasta || nuevaVac.hasta < nuevaVac.desde) return toast("Elige trabajador y fechas", "error");
-    await db.insert("vacaciones", { empleado_id: e.id, empleado_nombre: e.nombres, desde: nuevaVac.desde, hasta: nuevaVac.hasta, dias: diasEntre(nuevaVac.desde, nuevaVac.hasta), estado: "APROBADA", motivo: nuevaVac.motivo || null, solicitado_por: user?.email ?? "" });
-    toast("Vacaciones registradas"); setNuevaVac(null); vacaciones.reload();
+    await db.insert("vacaciones", { empleado_id: e.id, empleado_nombre: e.nombres, desde: nuevaVac.desde, hasta: nuevaVac.hasta, dias: diasEntre(nuevaVac.desde, nuevaVac.hasta), estado: "APROBADA", motivo: nuevaVac.motivo || null, solicitado_por: user?.email ?? "", ...(nuevaVac.tipo !== "VACACIONES" ? { tipo: nuevaVac.tipo } : {}) });
+    toast(nuevaVac.tipo === "VACACIONES" ? "Vacaciones registradas" : "Ausencia registrada"); setNuevaVac(null); vacaciones.reload();
   };
-  const resolverVac = async (id: string, estado: "APROBADA" | "RECHAZADA") => { await db.update("vacaciones", id, { estado }); vacaciones.reload(); toast(estado === "APROBADA" ? "Vacaciones aprobadas" : "Solicitud rechazada"); };
+  const resolverVac = async (id: string, estado: "APROBADA" | "RECHAZADA") => { await db.update("vacaciones", id, { estado }); vacaciones.reload(); toast(estado === "APROBADA" ? "Solicitud aprobada" : "Solicitud rechazada"); };
 
   const calcular = () => {
     const e = empleados.rows.find((x) => x.id === liqEmp);
@@ -62,28 +69,35 @@ export default function Personal() {
     if (cese < e.fecha_ingreso) return toast("La fecha de cese es anterior al ingreso", "error");
     setLiq(calcularLiquidacion(e, cese, motivo, vacaciones.rows));
   };
+  // Adelantos y préstamos con saldo: se descuentan de la liquidación
+  const adeLiq = liq ? adelantos.rows.filter((a) => a.empleado_id === liq.empleado.id && a.estado === "APROBADO" && a.saldo > 0) : [];
+  const descAde = liq ? Math.min(liq.total, Math.round(adeLiq.reduce((s, a) => s + a.saldo, 0) * 100) / 100) : 0;
+  const totalLiq = liq ? Math.round((liq.total - descAde) * 100) / 100 : 0;
   const cesar = async () => {
-    if (!liq || !(await confirm(`¿Registrar el cese de ${liq.empleado.nombres} al ${fmtDate(liq.cese)} y el pago de su liquidación (${fmtMoney(liq.total)})?`))) return;
+    if (!liq || !(await confirm(`¿Registrar el cese de ${liq.empleado.nombres} al ${fmtDate(liq.cese)} y el pago de su liquidación (${fmtMoney(totalLiq)})?`))) return;
     await db.update("empleados", liq.empleado.id, { estado: "CESADO", fecha_cese: liq.cese });
-    await db.insert("finanzas", { fecha: today(), tipo: "EGRESO", categoria: "Planilla", descripcion: `Liquidación de beneficios sociales · ${liq.empleado.nombres}`, monto: liq.total, referencia: `LIQ-${liq.empleado.dni}` });
-    toast("Cese y liquidación registrados"); empleados.reload();
+    let resto = descAde;
+    for (const a of adeLiq) {
+      const c = Math.min(a.saldo, resto); if (c <= 0) break;
+      resto = Math.round((resto - c) * 100) / 100;
+      const saldo = Math.round((a.saldo - c) * 100) / 100;
+      await db.update("adelantos", a.id, { saldo, estado: saldo <= 0 ? "CANCELADO" : "APROBADO", descuentos: [...(a.descuentos ?? []), { periodo: `Liquidación ${liq.cese}`, monto: c, planilla_id: `LIQ-${liq.empleado.dni}` }] });
+    }
+    await db.insert("finanzas", { fecha: today(), tipo: "EGRESO", categoria: "Planilla", descripcion: `Liquidación de beneficios sociales · ${liq.empleado.nombres}`, monto: totalLiq, referencia: `LIQ-${liq.empleado.dni}` });
+    toast("Cese y liquidación registrados"); empleados.reload(); adelantos.reload();
   };
   const pendientes = vacaciones.rows.filter((v) => v.estado === "PENDIENTE");
   const hoyAsis = useMemo(() => asistencias.rows.filter((a) => a.fecha === dia), [asistencias.rows, dia]);
-  const tabs: [Tab, string][] = [["asistencia", "Asistencia"], ["vacaciones", `Vacaciones${pendientes.length ? ` (${pendientes.length})` : ""}`], ["liquidacion", "Liquidación"]];
 
   return (
     <>
-      <PageHeader title="Personal" subtitle={`Asistencia (ingreso ${HORA_INGRESO}), vacaciones y liquidaciones. Cada trabajador también puede marcar desde "Mi portal".`} />
-      <div className="mb-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <PageHeader title={TITULOS[tab][0]} subtitle={TITULOS[tab][1]} />
+      {tab !== "liquidacion" && <div className="mb-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard label="Trabajadores activos" value={String(activos.length)} icon={<CalendarCheck2 className="h-4 w-4" />} />
         <StatCard label="Asistieron hoy" value={`${hoyAsis.filter((a) => a.estado === "PRESENTE" || a.estado === "TARDANZA").length} / ${activos.length}`} icon={<LogIn className="h-4 w-4" />} tone="green" />
         <StatCard label="Tardanzas hoy" value={String(hoyAsis.filter((a) => a.estado === "TARDANZA").length)} icon={<Clock className="h-4 w-4" />} tone="amber" />
-        <StatCard label="Vacaciones por aprobar" value={String(pendientes.length)} icon={<Palmtree className="h-4 w-4" />} tone={pendientes.length ? "amber" : "green"} />
-      </div>
-      <div className="mb-4 flex flex-wrap gap-1 rounded-lg border border-slate-200 bg-white p-1 dark:border-slate-800 dark:bg-slate-900">
-        {tabs.map(([k, l]) => <button key={k} onClick={() => setTab(k)} className={cn("rounded-md px-3 py-1.5 text-sm", tab === k ? "bg-brand-600 text-white" : "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800")}>{l}</button>)}
-      </div>
+        <StatCard label="Solicitudes por aprobar" value={String(pendientes.length)} icon={<Palmtree className="h-4 w-4" />} tone={pendientes.length ? "amber" : "green"} />
+      </div>}
 
       {tab === "asistencia" && (
         <div className="grid gap-6 xl:grid-cols-[1fr_380px]">
@@ -121,20 +135,20 @@ export default function Personal() {
       {tab === "vacaciones" && (
         <div className="grid gap-6 xl:grid-cols-2">
           <div className="card overflow-hidden">
-            <div className="flex items-center justify-between border-b border-slate-200 p-3 dark:border-slate-800"><p className="font-semibold">Saldo por trabajador</p><button className="btn-primary py-1.5 text-sm" onClick={() => setNuevaVac({ empleado_id: activos[0]?.id ?? "", desde: today(), hasta: today(), motivo: "" })}><Palmtree className="h-4 w-4" /> Registrar vacaciones</button></div>
+            <div className="flex items-center justify-between border-b border-slate-200 p-3 dark:border-slate-800"><p className="font-semibold">Saldo por trabajador</p><button className="btn-primary py-1.5 text-sm" onClick={() => setNuevaVac({ empleado_id: activos[0]?.id ?? "", desde: today(), hasta: today(), motivo: "", tipo: "VACACIONES" })}><Palmtree className="h-4 w-4" /> Registrar</button></div>
             <table className="w-full text-sm"><thead className="bg-slate-50 text-left text-xs text-slate-500 dark:bg-slate-800/50"><tr><th className="px-3 py-2">Trabajador</th><th className="text-right">Años</th><th className="text-right">Ganados</th><th className="text-right">Gozados</th><th className="px-3 text-right">Disponibles</th></tr></thead>
               <tbody>{activos.map((e) => { const s = saldoVacaciones(e, vacaciones.rows); return <tr key={e.id} className="border-t border-slate-100 dark:border-slate-800"><td className="px-3 py-2">{e.nombres}<p className="text-xs text-slate-400">Ingreso {fmtDate(e.fecha_ingreso)} · {s.mesesTruncos} mes(es) truncos</p></td><td className="text-right tabular-nums">{s.anios}</td><td className="text-right tabular-nums">{s.ganados}</td><td className="text-right tabular-nums">{s.gozados}</td><td className={cn("px-3 text-right font-semibold tabular-nums", s.disponibles >= 30 && "text-amber-600")}>{s.disponibles}</td></tr>; })}</tbody></table>
             <p className="p-3 text-xs text-slate-500">Régimen general: 30 días por cada año completo de servicios. Más de 30 días acumulados puede generar indemnización por vacaciones no gozadas.</p>
           </div>
           <div className="card overflow-hidden">
-            <p className="border-b border-slate-200 p-3 font-semibold dark:border-slate-800">Solicitudes y vacaciones registradas</p>
+            <p className="border-b border-slate-200 p-3 font-semibold dark:border-slate-800">Solicitudes y ausencias registradas</p>
             <table className="w-full text-sm"><tbody>{vacaciones.rows.slice().sort((a, b) => b.desde.localeCompare(a.desde)).map((v) => (
               <tr key={v.id} className="border-t border-slate-100 dark:border-slate-800">
-                <td className="px-3 py-2"><p className="font-medium">{v.empleado_nombre}</p><p className="text-xs text-slate-500">{fmtDate(v.desde)} → {fmtDate(v.hasta)} · {v.dias} días{v.motivo ? ` · ${v.motivo}` : ""}</p></td>
+                <td className="px-3 py-2"><p className="flex flex-wrap items-center gap-2 font-medium">{v.empleado_nombre}<Badge tone={TONO_TIPO[v.tipo ?? "VACACIONES"]}>{v.tipo ?? "VACACIONES"}</Badge></p><p className="text-xs text-slate-500">{fmtDate(v.desde)} → {fmtDate(v.hasta)} · {v.dias} días{v.motivo ? ` · ${v.motivo}` : ""}</p></td>
                 <td className="px-3 text-right">{v.estado === "PENDIENTE" ? <span className="whitespace-nowrap"><button className="btn-ghost p-1.5 text-emerald-600" title="Aprobar" onClick={() => resolverVac(v.id, "APROBADA")}><Check className="h-4 w-4" /></button><button className="btn-ghost p-1.5 text-red-500" title="Rechazar" onClick={() => resolverVac(v.id, "RECHAZADA")}><X className="h-4 w-4" /></button></span>
                   : <Badge tone={v.estado === "APROBADA" ? "green" : "red"}>{v.estado}</Badge>}</td>
               </tr>))}
-              {!vacaciones.rows.length && <tr><td className="p-6 text-center text-slate-500">Aún no hay vacaciones registradas</td></tr>}</tbody></table>
+              {!vacaciones.rows.length && <tr><td className="p-6 text-center text-slate-500">Aún no hay solicitudes registradas</td></tr>}</tbody></table>
           </div>
         </div>
       )}
@@ -171,11 +185,12 @@ export default function Personal() {
                       ["Vacaciones truncas", `${liq.vacaciones.mesesTruncos} meses desde el último récord`, liq.vacaciones.truncas],
                     ] as [string, string, number][]).map(([a, b, m]) => <tr key={a}><td className={cn(td, "font-medium")}>{a}</td><td className={cn(td, "text-slate-500")}>{b}</td><td className={cn(td, "text-right tabular-nums")}>{fmtMoney(m)}</td></tr>)}
                     <tr><td className={cn(td, "font-medium text-red-700")}>Descuento {liq.sistema}</td><td className={cn(td, "text-slate-500")}>Sobre remuneración, gratificación y vacaciones</td><td className={cn(td, "text-right tabular-nums text-red-700")}>−{fmtMoney(liq.descuentos)}</td></tr>
+                    {descAde > 0 && <tr><td className={cn(td, "font-medium text-red-700")}>Adelantos / préstamos pendientes</td><td className={cn(td, "text-slate-500")}>{adeLiq.length} pendiente(s) de descontar</td><td className={cn(td, "text-right tabular-nums text-red-700")}>−{fmtMoney(descAde)}</td></tr>}
                   </tbody>
                 </table></div>
                 <div className="evitar-corte mt-4 flex items-stretch overflow-hidden rounded-lg border-2 border-slate-800 dark:border-slate-300">
-                  <div className="flex-1 px-4 py-2"><p className="text-[11px] font-bold uppercase text-slate-500">Total a pagar</p><p className="text-[11px] text-slate-600 dark:text-slate-300">{enLetras(liq.total)}</p></div>
-                  <div className="flex items-center bg-slate-800 px-5 text-xl font-bold tabular-nums text-white dark:bg-slate-200 dark:text-slate-900">{fmtMoney(liq.total)}</div>
+                  <div className="flex-1 px-4 py-2"><p className="text-[11px] font-bold uppercase text-slate-500">Total a pagar</p><p className="text-[11px] text-slate-600 dark:text-slate-300">{enLetras(totalLiq)}</p></div>
+                  <div className="flex items-center bg-slate-800 px-5 text-xl font-bold tabular-nums text-white dark:bg-slate-200 dark:text-slate-900">{fmtMoney(totalLiq)}</div>
                 </div>
                 <p className="mt-4 text-[11px] leading-relaxed text-slate-600 dark:text-slate-300">Declaro haber recibido de {empresa.rows[0]?.razon_social ?? "la empresa"} la suma indicada por concepto de mis beneficios sociales, conforme al detalle de la presente liquidación.</p>
                 <Firmas izq={[empresa.rows[0]?.razon_social ?? "Empleador", "Empleador"]} der={[liq.empleado.nombres, `Trabajador · DNI ${liq.empleado.dni}`]} />
@@ -190,10 +205,12 @@ export default function Personal() {
         </div>
       )}
 
-      <Modal open={!!nuevaVac} onClose={() => setNuevaVac(null)} title="Registrar vacaciones"
+      <Modal open={!!nuevaVac} onClose={() => setNuevaVac(null)} title="Registrar vacaciones, permiso o descanso"
         footer={<><button className="btn-outline" onClick={() => setNuevaVac(null)}>Cancelar</button><button className="btn-primary" onClick={guardarVac}>Guardar</button></>}>
         {nuevaVac && <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Trabajador" className="sm:col-span-2"><select className="input" value={nuevaVac.empleado_id} onChange={(e) => setNuevaVac({ ...nuevaVac, empleado_id: e.target.value })}>{activos.map((e) => <option key={e.id} value={e.id}>{e.nombres} · {saldoVacaciones(e, vacaciones.rows).disponibles} días disponibles</option>)}</select></Field>
+          <Field label="Tipo" className="sm:col-span-2"><select className="input" value={nuevaVac.tipo} onChange={(e) => setNuevaVac({ ...nuevaVac, tipo: e.target.value as TipoAusencia })}>{TIPOS_AUSENCIA.map((t) => <option key={t}>{t}</option>)}</select>
+            {nuevaVac.tipo !== "VACACIONES" && <span className="mt-1 block text-xs font-normal text-slate-400">No descuenta del saldo de vacaciones.</span>}</Field>
           <Field label="Desde"><input className="input" type="date" value={nuevaVac.desde} onChange={(e) => setNuevaVac({ ...nuevaVac, desde: e.target.value })} /></Field>
           <Field label="Hasta"><input className="input" type="date" value={nuevaVac.hasta} onChange={(e) => setNuevaVac({ ...nuevaVac, hasta: e.target.value })} /></Field>
           <Field label="Observación" className="sm:col-span-2"><input className="input" value={nuevaVac.motivo} onChange={(e) => setNuevaVac({ ...nuevaVac, motivo: e.target.value })} /></Field>

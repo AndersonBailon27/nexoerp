@@ -46,11 +46,31 @@ const mesesEntre = (desde: string, hasta: string) => {
 };
 export const diasEntre = (desde: string, hasta: string) => Math.round((new Date(hasta + "T12:00:00").getTime() - new Date(desde + "T12:00:00").getTime()) / 86400000) + 1;
 
+/** Solo las vacaciones descuentan del saldo; permisos, descansos médicos y licencias no. */
+export const esVacacion = (v: Vacacion) => (v.tipo ?? "VACACIONES") === "VACACIONES";
+export const TIPOS_AUSENCIA = ["VACACIONES", "PERMISO", "DESCANSO MÉDICO", "LICENCIA"] as const;
+export const TIPOS_CONTRATO = ["INDETERMINADO", "PLAZO FIJO", "PARCIAL", "PRÁCTICAS", "LOCACIÓN"] as const;
+export const BANCOS = ["BCP", "BBVA", "Interbank", "Scotiabank", "Banco de la Nación", "BanBif", "Pichincha", "Caja Arequipa", "Otro"];
+
+/** Edad en años cumplidos. */
+export const edad = (nac: string, al = today()) => {
+  const a = new Date(nac + "T12:00:00"), b = new Date(al + "T12:00:00");
+  return b.getFullYear() - a.getFullYear() - (b.getMonth() < a.getMonth() || (b.getMonth() === a.getMonth() && b.getDate() < a.getDate()) ? 1 : 0);
+};
+/** Tiempo de servicio legible: "3 años y 4 meses". */
+export const antiguedad = (ingreso: string, al = today()) => {
+  const m = mesesEntre(ingreso, al), a = Math.floor(m / 12), r = m % 12;
+  return [a && `${a} año${a > 1 ? "s" : ""}`, r && `${r} mes${r > 1 ? "es" : ""}`].filter(Boolean).join(" y ") || "Menos de un mes";
+};
+/** Días que faltan para una fecha (negativo si ya pasó). */
+export const diasHasta = (fecha: string, desde = today()) => Math.round((new Date(fecha + "T12:00:00").getTime() - new Date(desde + "T12:00:00").getTime()) / 86400000);
+
 export function saldoVacaciones(e: Empleado, vacaciones: Vacacion[], al = today()) {
   const anios = Math.floor(mesesEntre(e.fecha_ingreso, al) / 12);
   const ganados = anios * 30;
-  const gozados = vacaciones.filter((v) => v.empleado_id === e.id && v.estado === "APROBADA").reduce((a, v) => a + v.dias, 0);
-  const pendientesAprob = vacaciones.filter((v) => v.empleado_id === e.id && v.estado === "PENDIENTE").reduce((a, v) => a + v.dias, 0);
+  const vacs = vacaciones.filter(esVacacion);
+  const gozados = vacs.filter((v) => v.empleado_id === e.id && v.estado === "APROBADA").reduce((a, v) => a + v.dias, 0);
+  const pendientesAprob = vacs.filter((v) => v.empleado_id === e.id && v.estado === "PENDIENTE").reduce((a, v) => a + v.dias, 0);
   const mesesTruncos = mesesEntre(e.fecha_ingreso, al) % 12;
   return { anios, ganados, gozados, disponibles: Math.max(0, ganados - gozados), pendientesAprob, mesesTruncos };
 }

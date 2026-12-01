@@ -1,7 +1,7 @@
 import * as db from "./db";
-import type { Gasto, Almacen, Caja, Compra, Cotizacion, Empleado, Item, OrdenCompra, Planilla, Producto, Traslado, Venta } from "./types";
+import type { Adelanto, Gasto, Almacen, Caja, Compra, Cotizacion, Empleado, Item, OrdenCompra, Planilla, Producto, Traslado, Venta } from "./types";
 import { desglose, enSoles, round2, today } from "./utils";
-import { calcular, semestre, totales } from "./planilla";
+import { aplicarAdelantos, calcular, cuotasDelPeriodo, semestre, totalAdelantos, totales } from "./planilla";
 
 /** Operaciones de negocio: cada una mueve stock, kardex y finanzas de forma coherente. */
 
@@ -236,20 +236,58 @@ export async function facturarCotizacion(c: Cotizacion, tipo: Venta["tipo_compro
 
 /* ---------------- Planillas ---------------- */
 
+/** Adelantos registrados (si la tabla aún no existe en la nube, se asume que no hay). */
+export async function listarAdelantos(): Promise<Adelanto[]> {
+  try { return await db.list("adelantos"); } catch { return []; }
+}
+
 export async function generarPlanilla(empleados: Empleado[], periodo: string, tipo: Planilla["tipo"]) {
   const existentes = await db.list("planillas");
   if (existentes.some((p) => p.periodo === periodo && p.tipo === tipo)) throw new Error("Ya existe una planilla de ese tipo para el período");
-  const detalle = calcular(empleados, periodo, tipo);
+  const adelantos = tipo === "MENSUAL" ? await listarAdelantos() : [];
+  const detalle = aplicarAdelantos(calcular(empleados, periodo, tipo), adelantos, periodo, tipo);
   if (!detalle.length) throw new Error("No hay empleados activos con derecho a pago en ese período");
-  return db.insert("planillas", { periodo, tipo, detalle, ...totales(detalle), estado: "CALCULADA" });
+  const pl = await db.insert("planillas", { periodo, tipo, detalle, ...totales(detalle), estado: "CALCULADA" });
+  // Registra la cuota descontada en cada adelanto / préstamo y baja su saldo
+  const fin = new Date(Number(periodo.slice(0, 4)), Number(periodo.slice(5, 7)), 0).toISOString().slice(0, 10);
+  for (const l of detalle) {
+    let resto = l.adelantos ?? 0;
+    for (const a of cuotasDelPeriodo(adelantos, l.empleado_id, periodo, fin)) {
+      const c = round2(Math.min(a.cuota, a.saldo, resto));
+      if (c <= 0) break;
+      resto = round2(resto - c);
+      const saldo = round2(a.saldo - c);
+      await db.update("adelantos", a.id, { saldo, estado: saldo <= 0 ? "CANCELADO" : "APROBADO", descuentos: [...(a.descuentos ?? []), { periodo, monto: c, planilla_id: pl.id }] });
+    }
+  }
+  return pl;
+}
+
+/** Elimina una planilla aún no pagada y devuelve a los adelantos las cuotas que se le habían descontado. */
+export async function eliminarPlanilla(p: Planilla) {
+  if (p.tipo === "MENSUAL" && totalAdelantos(p.detalle) > 0) {
+    for (const a of await listarAdelantos()) {
+      const d = (a.descuentos ?? []).filter((x) => x.planilla_id === p.id);
+      if (!d.length) continue;
+      const saldo = round2(a.saldo + d.reduce((s, x) => s + x.monto, 0));
+      await db.update("adelantos", a.id, { saldo, estado: "APROBADO", descuentos: a.descuentos.filter((x) => x.planilla_id !== p.id) });
+    }
+  }
+  await db.remove("planillas", p.id);
 }
 
 export async function pagarPlanilla(p: Planilla) {
   const nombre = p.tipo === "MENSUAL" ? "Planilla" : p.tipo === "GRATIFICACION" ? "Gratificaciones" : "CTS";
   const desc = `${nombre} · ${semestre(p.periodo, p.tipo).nombre}`;
   await db.update("planillas", p.id, { estado: "PAGADA" });
-  // El costo para la empresa = remuneración bruta (neto al trabajador + retenciones a AFP/ONP) + EsSalud
-  await db.insert("finanzas", { fecha: today(), tipo: "EGRESO", categoria: "Planilla", descripcion: desc, monto: round2(p.total_bruto + p.total_essalud), referencia: `PLA-${p.periodo}-${p.tipo}` });
+  // Lo que sale de caja = remuneración bruta (neto + retenciones AFP/ONP) + EsSalud, menos los adelantos que ya se entregaron antes
+  await db.insert("finanzas", { fecha: today(), tipo: "EGRESO", categoria: "Planilla", descripcion: desc, monto: round2(p.total_bruto + p.total_essalud - totalAdelantos(p.detalle)), referencia: `PLA-${p.periodo}-${p.tipo}` });
+}
+
+/** Aprueba un adelanto o préstamo: se entrega el dinero (egreso en caja) y empieza a descontarse en la planilla. */
+export async function aprobarAdelanto(a: Adelanto, metodo: string) {
+  await db.update("adelantos", a.id, { estado: "APROBADO", saldo: a.monto });
+  await db.insert("finanzas", { fecha: today(), tipo: "EGRESO", categoria: "Adelantos al personal", descripcion: `${a.tipo === "PRÉSTAMO" ? "Préstamo" : "Adelanto de sueldo"} · ${a.empleado_nombre} (${metodo})`, monto: a.monto, referencia: `ADE-${a.id.slice(-6).toUpperCase()}` });
 }
 
 /* ---------------- Notas de crédito de proveedores ---------------- */

@@ -22,12 +22,12 @@ export function StatCard({ label, value, hint, icon, tone = "brand" }: { label: 
     red: "bg-red-50 text-red-600 dark:bg-red-500/10 dark:text-red-300",
   };
   return (
-    <div className="card p-5">
-      <div className="flex items-start justify-between">
-        <p className="text-sm font-medium text-slate-500 dark:text-slate-400">{label}</p>
-        <span className={cn("rounded-lg p-2", tones[tone])}>{icon}</span>
+    <div className="card min-w-0 p-5">
+      <div className="flex items-start justify-between gap-2">
+        <p className="min-w-0 text-sm font-medium text-slate-500 dark:text-slate-400">{label}</p>
+        <span className={cn("shrink-0 rounded-lg p-2", tones[tone])}>{icon}</span>
       </div>
-      <p className="mt-2 text-2xl font-semibold tracking-tight">{value}</p>
+      <p className="mt-2 break-words text-2xl font-semibold tracking-tight">{value}</p>
       {hint && <div className="mt-1 text-xs text-slate-500 dark:text-slate-400">{hint}</div>}
     </div>
   );

@@ -121,7 +121,20 @@ export interface Empleado extends Base {
   asignacion_familiar?: "SI" | "NO";
   email?: string | null; // para que vea sus boletas, asistencia y vacaciones
   fecha_cese?: string | null;
+  // Legajo del trabajador
+  tipo_contrato?: TipoContrato | null;
+  fin_contrato?: string | null; // vacío = indeterminado
+  fecha_nacimiento?: string | null;
+  telefono?: string | null;
+  direccion?: string | null;
+  banco?: string | null;
+  cuenta_sueldo?: string | null;
+  cci?: string | null;
+  cuspp?: string | null;
+  contacto_emergencia?: string | null;
+  telefono_emergencia?: string | null;
 }
+export type TipoContrato = "INDETERMINADO" | "PLAZO FIJO" | "PARCIAL" | "PRÁCTICAS" | "LOCACIÓN";
 export type SistemaPension = "ONP" | "AFP Habitat" | "AFP Integra" | "AFP Prima" | "AFP Profuturo";
 
 export interface Pago extends Base {
@@ -168,6 +181,7 @@ export interface LineaPlanilla {
   descuentos: number;
   neto: number;
   essalud: number;
+  adelantos?: number; // cuota de adelantos/préstamos descontada (incluida en descuentos)
 }
 
 export interface Planilla extends Base {
@@ -351,6 +365,24 @@ export interface Vacacion extends Base {
   estado: "PENDIENTE" | "APROBADA" | "RECHAZADA";
   motivo: string | null;
   solicitado_por: string;
+  tipo?: TipoAusencia; // vacío = VACACIONES
+}
+export type TipoAusencia = "VACACIONES" | "PERMISO" | "DESCANSO MÉDICO" | "LICENCIA";
+
+/** Adelanto de sueldo o préstamo al trabajador: se descuenta en cuotas en la planilla mensual. */
+export interface Adelanto extends Base {
+  empleado_id: string;
+  empleado_nombre: string;
+  fecha: string;
+  tipo: "ADELANTO" | "PRÉSTAMO";
+  monto: number;
+  cuotas: number;
+  cuota: number;
+  saldo: number;
+  motivo: string | null;
+  estado: "PENDIENTE" | "APROBADO" | "RECHAZADO" | "CANCELADO";
+  solicitado_por: string;
+  descuentos: { periodo: string; monto: number; planilla_id: string }[];
 }
 
 export interface Tables {
@@ -381,5 +413,6 @@ export interface Tables {
   lotes: Lote;
   asistencias: Asistencia;
   vacaciones: Vacacion;
+  adelantos: Adelanto;
 }
 export type TableName = keyof Tables;

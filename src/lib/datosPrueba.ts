@@ -13,7 +13,7 @@ const DESDE = (() => { const d = new Date(); d.setMonth(d.getMonth() - 2, 1); re
 // Orden de carga (primero lo que otros registros referencian)
 const TABLAS: TableName[] = ["clientes", "proveedores", "productos", "almacenes", "empleados", "cuentas_bancarias", "activos", "presupuestos",
   "ventas", "compras", "cotizaciones", "ordenes_compra", "pagos", "finanzas", "kardex", "traslados", "cajas", "lotes", "movimientos_banco",
-  "planillas", "asistencias", "vacaciones", "gastos"];
+  "planillas", "asistencias", "vacaciones", "gastos", "adelantos"];
 const CON_FECHA: Partial<Record<TableName, string>> = { ventas: "fecha", finanzas: "fecha", pagos: "fecha", kardex: "fecha", asistencias: "fecha" };
 
 /** Cambia cada id (como valor o como clave de objeto) por su versión con prefijo. */

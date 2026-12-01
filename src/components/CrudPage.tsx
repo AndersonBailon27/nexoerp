@@ -1,5 +1,6 @@
-import { FormEvent, ReactNode, useState } from "react";
-import { Pencil, Plus, Trash2 } from "lucide-react";
+import { FormEvent, Fragment, ReactNode, useState } from "react";
+import { Eye, Pencil, Plus, Trash2 } from "lucide-react";
+import { useSoloLectura } from "../lib/auth";
 import { DataTable, Column } from "./DataTable";
 import { Field, Modal, PageHeader, useUI } from "./ui";
 import * as db from "../lib/db";
@@ -15,6 +16,8 @@ export interface FormField {
   required?: boolean;
   span?: 1 | 2;
   step?: string;
+  /** Título de sección que se muestra antes de este campo (para formularios largos). */
+  seccion?: string;
 }
 
 interface Props<K extends TableName> {
@@ -39,6 +42,7 @@ export function CrudPage<K extends TableName>({ table, title, subtitle, singular
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState<Record<string, unknown>>(defaults);
   const [saving, setSaving] = useState(false);
+  const lectura = useSoloLectura();
 
   const openNew = () => { setEditing(null); setForm(defaults); setOpen(true); };
   const openEdit = (r: Tables[K]) => { setEditing(r); setForm({ ...defaults, ...(r as unknown as Record<string, unknown>) }); setOpen(true); };
@@ -69,10 +73,10 @@ export function CrudPage<K extends TableName>({ table, title, subtitle, singular
 
   return (
     <>
-      <PageHeader title={title} subtitle={subtitle} actions={<button className="btn-primary" onClick={openNew}><Plus className="h-4 w-4" /> Nuevo {singular.toLowerCase()}</button>} />
+      <PageHeader title={title} subtitle={subtitle} actions={lectura ? <span className="inline-flex items-center gap-1.5 rounded-lg bg-slate-100 px-3 py-2 text-xs font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300"><Eye className="h-4 w-4" /> Solo consulta</span> : <button className="btn-primary" onClick={openNew}><Plus className="h-4 w-4" /> Nuevo {singular.toLowerCase()}</button>} />
       {headerExtra?.(rows)}
-      <DataTable rows={rows} columns={columns} loading={loading} exportName={table} onRowClick={openEdit}
-        actions={(r) => (
+      <DataTable rows={rows} columns={columns} loading={loading} exportName={table} onRowClick={lectura ? undefined : openEdit}
+        actions={lectura ? undefined : (r) => (
           <>
             {extraActions?.(r, reload)}
             <button className="btn-ghost p-1.5" title="Editar" onClick={() => openEdit(r)}><Pencil className="h-4 w-4" /></button>
@@ -83,8 +87,9 @@ export function CrudPage<K extends TableName>({ table, title, subtitle, singular
         footer={<><button type="button" className="btn-outline" onClick={() => setOpen(false)}>Cancelar</button><button form="crud-form" className="btn-primary" disabled={saving}>{saving ? "Guardando..." : "Guardar"}</button></>}>
         <form id="crud-form" onSubmit={submit} className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           {formExtra && <div className="sm:col-span-2">{formExtra(form, setForm)}</div>}
-          {fields.map((f) => (
-            <Field key={f.key} label={f.label + (f.required ? " *" : "")} className={f.span === 2 ? "sm:col-span-2" : ""}>
+          {fields.map((f) => (<Fragment key={f.key}>
+            {f.seccion && <p className="border-b border-slate-200 pb-1 pt-2 text-xs font-semibold uppercase tracking-wider text-brand-600 dark:border-slate-800 dark:text-brand-300 sm:col-span-2">{f.seccion}</p>}
+            <Field label={f.label + (f.required ? " *" : "")} className={f.span === 2 ? "sm:col-span-2" : ""}>
               {f.type === "boolean" ? (
                 <select className="input" value={form[f.key] === true || form[f.key] === "true" ? "true" : "false"} onChange={(e) => setForm({ ...form, [f.key]: e.target.value === "true" })}>
                   <option value="false">No</option><option value="true">Sí</option>
@@ -99,7 +104,7 @@ export function CrudPage<K extends TableName>({ table, title, subtitle, singular
               )}
               {f.hint && <span className="mt-1 block text-xs font-normal text-slate-400">{f.hint}</span>}
             </Field>
-          ))}
+          </Fragment>))}
         </form>
       </Modal>
     </>

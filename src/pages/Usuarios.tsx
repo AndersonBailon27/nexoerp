@@ -15,7 +15,7 @@ const MODULOS: Record<string, string> = {
   "/productos": "Productos", "/kardex": "Kardex", "/finanzas": "Flujo de caja", "/cuentas": "Cobrar y pagar", "/reportes": "Reportes",
   "/empleados": "Empleados", "/planillas": "Planillas", "/mi-portal": "Mi portal", "/gastos": "Gastos", "/pos": "Punto de venta",
   "/ordenes": "Órdenes de compra", "/almacenes": "Almacenes", "/lotes": "Lotes y vencimientos", "/detracciones": "Detracciones",
-  "/contabilidad": "Contabilidad", "/bancos": "Bancos", "/presupuestos": "Presupuestos", "/activos": "Activos fijos", "/personal": "Asistencia y vacaciones",
+  "/contabilidad": "Contabilidad", "/bancos": "Bancos", "/presupuestos": "Presupuestos", "/activos": "Activos fijos", "/rrhh": "Panel RR.HH.", "/asistencia": "Asistencia", "/vacaciones": "Vacaciones y permisos", "/adelantos": "Adelantos", "/liquidaciones": "Liquidaciones",
 };
 
 export default function Usuarios() {

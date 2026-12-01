@@ -7,7 +7,7 @@ import { UIProvider, Spinner } from "./components/ui";
 import { Layout } from "./components/Layout";
 import Login, { Pendiente } from "./pages/Login";
 import Dashboard from "./pages/Dashboard";
-import { Clientes, Productos, Proveedores, RRHH } from "./pages/Maestros";
+import { Clientes, Productos, Proveedores } from "./pages/Maestros";
 const Ventas = lazy(() => import("./pages/Ventas"));
 const Compras = lazy(() => import("./pages/Compras"));
 const Kardex = lazy(() => import("./pages/Kardex"));
@@ -31,6 +31,9 @@ const Activos = lazy(() => import("./pages/Activos"));
 const Lotes = lazy(() => import("./pages/Lotes"));
 const Personal = lazy(() => import("./pages/Personal"));
 const MiPortal = lazy(() => import("./pages/MiPortal"));
+const Empleados = lazy(() => import("./pages/Empleados"));
+const PanelRRHH = lazy(() => import("./pages/PanelRRHH"));
+const Adelantos = lazy(() => import("./pages/Adelantos"));
 
 try { if (localStorage.getItem("nexoerp:dark") === "1") document.documentElement.classList.add("dark"); } catch { /* */ }
 
@@ -51,8 +54,12 @@ function App() {
         <Route path="productos" element={<Productos />} />
         <Route path="kardex" element={<Kardex />} />
         <Route path="finanzas" element={<Finanzas />} />
-        <Route path="empleados" element={<RRHH />} />
-        <Route path="rrhh" element={<Navigate to="/empleados" replace />} />
+        <Route path="empleados" element={<Empleados />} />
+        <Route path="rrhh" element={<PanelRRHH />} />
+        <Route path="asistencia" element={<Personal tab="asistencia" />} />
+        <Route path="vacaciones" element={<Personal tab="vacaciones" />} />
+        <Route path="liquidaciones" element={<Personal tab="liquidacion" />} />
+        <Route path="adelantos" element={<Adelantos />} />
         <Route path="cuentas" element={<Cuentas />} />
         <Route path="cotizaciones" element={<Cotizaciones />} />
         <Route path="planillas" element={<Planillas />} />
@@ -70,7 +77,7 @@ function App() {
         <Route path="presupuestos" element={<Presupuestos />} />
         <Route path="activos" element={<Activos />} />
         <Route path="lotes" element={<Lotes />} />
-        <Route path="personal" element={<Personal />} />
+        <Route path="personal" element={<Navigate to="/asistencia" replace />} />
         <Route path="mi-portal" element={<MiPortal />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>

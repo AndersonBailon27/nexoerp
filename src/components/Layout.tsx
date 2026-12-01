@@ -4,7 +4,7 @@ import { ReactNode, useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import {
   Eye, ArrowRightLeft, BadgePercent, Banknote, CalendarCheck2, CalendarClock, Download, PiggyBank, UserRound, BarChart3, BookOpen, Boxes, ClipboardCheck, History, Landmark, Store, Building2, Calculator, ClipboardList, Cloud, FileText, HandCoins, HardDrive, LayoutDashboard, LogOut, Menu, Moon, Receipt,
-  Settings, ShieldCheck, ShoppingCart, Sun, Truck, UserCog, Users, Wallet, X,
+  ChevronDown, Coins, Gauge, Palmtree, UserMinus, Settings, ShieldCheck, ShoppingCart, Sun, Truck, UserCog, Users, Wallet, X,
 } from "lucide-react";
 import { puede, useAuth } from "../lib/auth";
 import { isCloud } from "../lib/supabase";
@@ -37,14 +37,20 @@ const nav: { group: string; items: { to: string; label: string; icon: ReactNode 
     { to: "/bancos", label: "Bancos", icon: <Landmark className="h-4 w-4" /> },
     { to: "/detracciones", label: "Detracciones", icon: <BadgePercent className="h-4 w-4" /> },
     { to: "/presupuestos", label: "Presupuestos", icon: <PiggyBank className="h-4 w-4" /> },
+  ] },
+  { group: "Contabilidad", items: [
+    { to: "/contabilidad", label: "Libros y SUNAT", icon: <BookOpen className="h-4 w-4" /> },
     { to: "/activos", label: "Activos fijos", icon: <Building2 className="h-4 w-4" /> },
-    { to: "/contabilidad", label: "Contabilidad", icon: <BookOpen className="h-4 w-4" /> },
     { to: "/reportes", label: "Reportes", icon: <BarChart3 className="h-4 w-4" /> },
   ] },
-  { group: "Personal", items: [
-    { to: "/empleados", label: "Empleados", icon: <UserCog className="h-4 w-4" /> },
-    { to: "/planillas", label: "Planillas", icon: <Calculator className="h-4 w-4" /> },
-    { to: "/personal", label: "Asistencia y vacaciones", icon: <CalendarCheck2 className="h-4 w-4" /> },
+  { group: "Recursos humanos", items: [
+    { to: "/rrhh", label: "Panel de RR.HH.", icon: <Gauge className="h-4 w-4" /> },
+    { to: "/empleados", label: "Empleados y legajo", icon: <UserCog className="h-4 w-4" /> },
+    { to: "/asistencia", label: "Asistencia", icon: <CalendarCheck2 className="h-4 w-4" /> },
+    { to: "/vacaciones", label: "Vacaciones y permisos", icon: <Palmtree className="h-4 w-4" /> },
+    { to: "/adelantos", label: "Adelantos y préstamos", icon: <Coins className="h-4 w-4" /> },
+    { to: "/planillas", label: "Planillas y boletas", icon: <Calculator className="h-4 w-4" /> },
+    { to: "/liquidaciones", label: "Liquidaciones", icon: <UserMinus className="h-4 w-4" /> },
   ] },
   { group: "Sistema", items: [
     { to: "/usuarios", label: "Usuarios y roles", icon: <ShieldCheck className="h-4 w-4" /> },
@@ -86,6 +92,9 @@ export function Layout() {
   const loc = useLocation();
   useEffect(() => setMobile(false), [loc.pathname]);
 
+  const [cerrados, setCerrados] = useState<string[]>(() => { try { return JSON.parse(localStorage.getItem("nexoerp:menu-cerrado") ?? "[]"); } catch { return []; } });
+  const alternar = (g: string) => setCerrados((c) => { const n = c.includes(g) ? c.filter((x) => x !== g) : [...c, g]; try { localStorage.setItem("nexoerp:menu-cerrado", JSON.stringify(n)); } catch { /* */ } return n; });
+
   const permitido = puede(user?.rol, "/" + (loc.pathname.split("/")[1] ?? ""));
 
   const sidebar = (
@@ -97,19 +106,26 @@ export function Layout() {
           <p className="text-[11px] leading-tight text-slate-400">Gestión empresarial</p>
         </div>
       </div>
-      <nav className="flex-1 space-y-5 overflow-y-auto px-3 py-4">
-        {nav.map((g) => ({ ...g, items: g.items.filter((i) => puede(user?.rol, i.to)) })).filter((g) => g.items.length).map((g) => (
-          <div key={g.group}>
-            <p className="mb-1.5 px-3 text-[11px] font-semibold uppercase tracking-wider text-slate-500">{g.group}</p>
-            {g.items.map((i) => (
-              <NavLink key={i.to} to={i.to} end={i.to === "/"}
-                className={({ isActive }) => cn("flex items-center gap-3 rounded-lg px-3 py-2 text-sm transition",
-                  isActive ? "bg-brand-600 text-white shadow-sm" : "text-slate-300 hover:bg-white/5 hover:text-white")}>
-                {i.icon}{i.label}
-              </NavLink>
-            ))}
-          </div>
-        ))}
+      <nav className="flex-1 space-y-3 overflow-y-auto px-3 py-4">
+        {nav.map((g) => ({ ...g, items: g.items.filter((i) => puede(user?.rol, i.to)) })).filter((g) => g.items.length).map((g) => {
+          const activo = g.items.some((i) => (i.to === "/" ? loc.pathname === "/" : loc.pathname.startsWith(i.to)));
+          const abierto = activo || !cerrados.includes(g.group);
+          return (
+            <div key={g.group}>
+              <button type="button" onClick={() => alternar(g.group)} aria-expanded={abierto}
+                className="mb-1 flex w-full items-center justify-between rounded-md px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500 hover:text-slate-300">
+                {g.group}<ChevronDown className={cn("h-3.5 w-3.5 transition", !abierto && "-rotate-90")} />
+              </button>
+              {abierto && g.items.map((i) => (
+                <NavLink key={i.to} to={i.to} end={i.to === "/"}
+                  className={({ isActive }) => cn("flex items-center gap-3 rounded-lg px-3 py-2 text-sm transition",
+                    isActive ? "bg-brand-600 text-white shadow-sm" : "text-slate-300 hover:bg-white/5 hover:text-white")}>
+                  {i.icon}{i.label}
+                </NavLink>
+              ))}
+            </div>
+          );
+        })}
       </nav>
       <div className="border-t border-white/10 p-3">
         <div className={cn("flex items-center gap-2 rounded-lg px-3 py-2 text-xs", isCloud ? "bg-emerald-500/10 text-emerald-300" : "bg-amber-500/10 text-amber-300")}>
@@ -158,9 +174,9 @@ export function Layout() {
           </div>
         </header>
         {viendoComo && (
-          <div className="no-print flex flex-wrap items-center justify-center gap-x-3 gap-y-1 bg-amber-400 px-4 py-2 text-center text-sm font-medium text-amber-950">
-            <Eye className="h-4 w-4" /> Estás viendo el sistema como <b>{viendoComo}</b>: el menú y los permisos son los de ese rol.
-            <button className="rounded-md bg-amber-950 px-2.5 py-1 text-xs font-semibold text-amber-50" onClick={() => cambiarVista("Administrador")}>Volver a Administrador</button>
+          <div className="no-print sticky top-16 z-10 flex items-center justify-between gap-3 bg-amber-400 px-4 py-2 text-sm font-medium text-amber-950">
+            <span className="flex min-w-0 items-center gap-2"><Eye className="h-4 w-4 shrink-0" /><span className="truncate">Viendo como <b>{viendoComo}</b><span className="hidden sm:inline">: menú y permisos de ese rol</span></span></span>
+            <button className="shrink-0 rounded-md bg-amber-950 px-2.5 py-1 text-xs font-semibold text-amber-50" onClick={() => cambiarVista("Administrador")}>Volver a Administrador</button>
           </div>
         )}
         <main className="mx-auto max-w-7xl p-4 sm:p-6 lg:p-8">

@@ -1,4 +1,4 @@
-import type { Empleado, LineaPlanilla, Planilla, SistemaPension } from "./types";
+import type { Adelanto, Empleado, LineaPlanilla, Planilla, SistemaPension } from "./types";
 import { round2 } from "./utils";
 
 /**
@@ -24,7 +24,7 @@ export const TIPOS: { k: Planilla["tipo"]; label: string; ayuda: string }[] = [
   { k: "CTS", label: "CTS", ayuda: "Depósito de mayo (nov–abr) y noviembre (may–oct)." },
 ];
 
-const asignacion = (e: Empleado) => (e.asignacion_familiar === "SI" ? round2(PARAMS.RMV * PARAMS.ASIG_FAMILIAR) : 0);
+export const asignacion = (e: Empleado) => (e.asignacion_familiar === "SI" ? round2(PARAMS.RMV * PARAMS.ASIG_FAMILIAR) : 0);
 
 function pension(bruto: number, sistema: SistemaPension) {
   if (sistema === "ONP") return { aporte: round2(bruto * PARAMS.ONP), prima: 0, comision: 0 };
@@ -98,6 +98,30 @@ export function calcular(empleados: Empleado[], periodo: string, tipo: Planilla[
     })
     .filter((l) => l.bruto > 0);
 }
+
+/**
+ * Descuenta en la planilla mensual las cuotas de adelantos y préstamos aprobados con saldo.
+ * Nunca descuenta más que el neto del trabajador ni dos veces en el mismo período.
+ */
+export function aplicarAdelantos(lineas: LineaPlanilla[], adelantos: Adelanto[], periodo: string, tipo: Planilla["tipo"]): LineaPlanilla[] {
+  if (tipo !== "MENSUAL" || !adelantos.length) return lineas;
+  const fin = new Date(Number(periodo.slice(0, 4)), Number(periodo.slice(5, 7)), 0).toISOString().slice(0, 10);
+  return lineas.map((l) => {
+    let disponible = l.neto, total = 0;
+    for (const a of cuotasDelPeriodo(adelantos, l.empleado_id, periodo, fin)) {
+      const c = round2(Math.min(a.cuota, a.saldo, disponible));
+      if (c <= 0) continue;
+      total = round2(total + c); disponible = round2(disponible - c);
+    }
+    return total > 0 ? { ...l, adelantos: total, descuentos: round2(l.descuentos + total), neto: round2(l.neto - total) } : l;
+  });
+}
+/** Adelantos de un trabajador que corresponden descontar en el período (aprobados, con saldo, ya entregados). */
+export const cuotasDelPeriodo = (adelantos: Adelanto[], empleadoId: string, periodo: string, fin: string) =>
+  adelantos.filter((a) => a.empleado_id === empleadoId && a.estado === "APROBADO" && a.saldo > 0 && a.fecha <= fin && !(a.descuentos ?? []).some((d) => d.periodo === periodo))
+    .sort((a, b) => a.fecha.localeCompare(b.fecha));
+
+export const totalAdelantos = (lineas: LineaPlanilla[]) => round2(lineas.reduce((a, l) => a + (l.adelantos ?? 0), 0));
 
 export function totales(lineas: LineaPlanilla[]) {
   return {
