@@ -1,3 +1,4 @@
+import { Asistente } from "./Asistente";
 import { ReactNode, useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import {
@@ -154,6 +155,7 @@ export function Layout() {
           )}
         </main>
       </div>
+      <Asistente />
     </div>
   );
 }
