@@ -80,6 +80,19 @@ export async function list<K extends TableName>(t: K): Promise<Tables[K][]> {
   return readLocal<Tables[K]>(t);
 }
 
+/** Borra los registros cuyo id empieza con el prefijo (datos de prueba). Devuelve cuántos borró. */
+export async function borrarPorPrefijo<K extends TableName>(t: K, prefijo: string): Promise<number> {
+  if (supabase) {
+    const { count, error } = await supabase.from(t).delete({ count: "exact" }).like("id", `${prefijo}%`);
+    if (error) throw new Error(`${t}: ${error.message}`);
+    return count ?? 0;
+  }
+  const filas = readLocal<Tables[K]>(t);
+  const quedan = filas.filter((r) => !String(r.id).startsWith(prefijo));
+  writeLocal(t, quedan);
+  return filas.length - quedan.length;
+}
+
 /** Restaura filas desde una copia de seguridad (crea las que faltan y actualiza las existentes por id). */
 export async function restaurar<K extends TableName>(t: K, rows: Tables[K][]): Promise<number> {
   if (!rows.length) return 0;

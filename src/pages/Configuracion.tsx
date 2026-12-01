@@ -1,10 +1,11 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
-import { Cloud, Database, Download, HardDrive, KeyRound, PlugZap, RotateCcw, Save, Upload } from "lucide-react";
+import { Cloud, Database, FlaskConical, Trash2, Download, HardDrive, KeyRound, PlugZap, RotateCcw, Save, Upload } from "lucide-react";
 import { Field, PageHeader, useUI } from "../components/ui";
 import * as db from "../lib/db";
 import { useAuth } from "../lib/auth";
 import { isCloud } from "../lib/supabase";
 import { consultarDocumento } from "../lib/sunat";
+import { borrarDatosPrueba, cargarDatosPrueba, hayDatosPrueba } from "../lib/datosPrueba";
 import type { ConfigPrivada, Empresa, TableName } from "../lib/types";
 import { PARAMS } from "../lib/planilla";
 import { descargarTexto, rucValido, today } from "../lib/utils";
@@ -26,6 +27,21 @@ export default function Configuracion() {
   const [probando, setProbando] = useState(false);
   const [copia, setCopia] = useState<string | null>(null);
   const archivo = useRef<HTMLInputElement>(null);
+  const [prueba, setPrueba] = useState<boolean | null>(null);
+  const [avance, setAvance] = useState<string | null>(null);
+  useEffect(() => { if (admin) hayDatosPrueba().then(setPrueba).catch(() => setPrueba(false)); }, [admin]);
+  const cargarPrueba = async () => {
+    if (!(await confirm("Se cargarán datos de prueba (clientes, productos, ventas de los últimos 2 meses, compras, planillas, bancos, etc.) marcados como \"prueba\". Tus datos reales no se modifican y luego podrás borrarlos todos de un clic. ¿Continuar?", false))) return;
+    try { const n = await cargarDatosPrueba(user?.email ?? "", user?.nombre ?? "Administrador", setAvance); toast(`Listo: ${n} registros de prueba cargados`); setPrueba(true); }
+    catch (e) { toast(e instanceof Error ? e.message : "Error al cargar", "error"); }
+    finally { setAvance(null); }
+  };
+  const borrarPrueba = async () => {
+    if (!(await confirm("Se borrarán TODOS los datos de prueba (los que se cargaron con este botón). Lo que registraste de verdad se queda. ¿Continuar?"))) return;
+    try { const n = await borrarDatosPrueba(setAvance); toast(`Se borraron ${n} registros de prueba`); setPrueba(false); }
+    catch (e) { toast(e instanceof Error ? e.message : "Error al borrar", "error"); }
+    finally { setAvance(null); }
+  };
 
   useEffect(() => {
     db.list("empresa").then((r) => {
@@ -160,6 +176,17 @@ export default function Configuracion() {
               </div>
             )}
           </div>
+          {admin && (isCloud || import.meta.env.VITE_PRUEBA) && (
+            <div className="card border-amber-300 p-6 dark:border-amber-500/40">
+              <div className="flex items-center gap-3"><div className="rounded-lg bg-amber-50 p-2 text-amber-600 dark:bg-amber-500/10"><FlaskConical className="h-5 w-5" /></div><h3 className="font-semibold">Datos de prueba</h3></div>
+              <p className="mt-3 text-sm text-slate-500">Llena el sistema con una empresa de ejemplo para practicar: clientes, productos, ventas, compras, planillas, bancos, gastos y más. Quedan marcados y se borran todos juntos cuando quieras.</p>
+              <div className="mt-4 space-y-2">
+                <button className="btn-primary w-full" disabled={!!avance || prueba === true} onClick={cargarPrueba}><FlaskConical className="h-4 w-4" /> {prueba ? "Datos de prueba ya cargados" : "Cargar datos de prueba"}</button>
+                <button className="btn-outline w-full text-red-600" disabled={!!avance || prueba === false} onClick={borrarPrueba}><Trash2 className="h-4 w-4" /> Borrar datos de prueba</button>
+                {avance && <p className="text-xs text-slate-500">{avance}</p>}
+              </div>
+            </div>
+          )}
           {admin && (
             <div className="card p-6">
               <div className="flex items-center gap-3"><div className="rounded-lg bg-brand-50 p-2 text-brand-600 dark:bg-brand-500/10"><Download className="h-5 w-5" /></div><h3 className="font-semibold">Copia de seguridad</h3></div>
