@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ShieldCheck, UserCheck, UserPlus, Users } from "lucide-react";
+import { Pencil, ShieldCheck, UserCheck, UserPlus, Users } from "lucide-react";
 import { DataTable } from "../components/DataTable";
 import { Badge, Field, Modal, PageHeader, StatCard, useUI } from "../components/ui";
 import * as db from "../lib/db";
@@ -13,12 +13,15 @@ const TONO: Record<Rol, string> = { Administrador: "blue", Vendedor: "green", "A
 const MODULOS: Record<string, string> = {
   "/": "Panel", "/ventas": "Ventas", "/cotizaciones": "Cotizaciones", "/clientes": "Clientes", "/compras": "Compras", "/proveedores": "Proveedores",
   "/productos": "Productos", "/kardex": "Kardex", "/finanzas": "Flujo de caja", "/cuentas": "Cobrar y pagar", "/reportes": "Reportes",
-  "/empleados": "Empleados", "/planillas": "Planillas",
+  "/empleados": "Empleados", "/planillas": "Planillas", "/mi-portal": "Mi portal", "/gastos": "Gastos", "/pos": "Punto de venta",
+  "/ordenes": "Órdenes de compra", "/almacenes": "Almacenes", "/lotes": "Lotes y vencimientos", "/detracciones": "Detracciones",
+  "/contabilidad": "Contabilidad", "/bancos": "Bancos", "/presupuestos": "Presupuestos", "/activos": "Activos fijos", "/personal": "Asistencia y vacaciones",
 };
 
 export default function Usuarios() {
   const { rows, loading, reload } = useTable("perfiles");
-  const { user } = useAuth();
+  const { user, refresh } = useAuth();
+  const [nombre, setNombre] = useState("");
   const { toast } = useUI();
   const [edit, setEdit] = useState<Perfil | null>(null);
   const [rol, setRol] = useState<Rol>("Vendedor");
@@ -26,11 +29,23 @@ export default function Usuarios() {
   const [nuevo, setNuevo] = useState(false);
   const [email, setEmail] = useState("");
 
-  const abrir = (p: Perfil) => { setEdit(p); setRol(p.rol); setActivo(p.activo); };
+  const abrir = (p: Perfil) => { setEdit(p); setRol(p.rol); setActivo(p.activo); setNombre(p.nombre || ""); };
   const guardar = async () => {
     if (!edit) return;
     if (edit.email === user?.email && (rol !== "Administrador" || !activo)) return toast("No puedes quitarte tu propio rol de administrador", "error");
-    try { await db.update("perfiles", edit.id, { rol, activo }); toast("Usuario actualizado"); setEdit(null); reload(); }
+    const limpio = nombre.trim().replace(/\s+/g, " ");
+    if (limpio.length < 2) return toast("Escribe el nombre de la persona", "error");
+    try {
+      await db.update("perfiles", edit.id, { rol, activo, nombre: limpio });
+      // Los gastos que esa persona ya registró pasan a mostrar su nuevo nombre
+      if (limpio !== edit.nombre) {
+        const anteriores = [edit.nombre, edit.email.split("@")[0], edit.email].filter(Boolean);
+        const suyos = (await db.list("gastos").catch(() => [])).filter((g) => g.usuario === edit.email && anteriores.includes(g.trabajador));
+        for (const g of suyos) await db.update("gastos", g.id, { trabajador: limpio });
+      }
+      toast("Usuario actualizado"); setEdit(null); reload();
+      if (edit.email === user?.email) refresh?.();
+    }
     catch (e) { toast(e instanceof Error ? e.message : "Error", "error"); }
   };
   const crear = async () => {
@@ -63,7 +78,7 @@ export default function Usuarios() {
           { key: "rol", label: "Rol", render: (r) => <Badge tone={TONO[r.rol]}>{r.rol}</Badge> },
           { key: "activo", label: "Estado", value: (r) => (r.activo ? "Activo" : "Bloqueado"), render: (r) => <Badge tone={r.activo ? "green" : "gray"}>{r.activo ? "Activo" : "Bloqueado"}</Badge> },
         ]}
-        actions={(r) => <button className="btn-outline py-1 text-xs" onClick={() => abrir(r)}>{r.rol === "Pendiente" ? "Aprobar" : "Editar"}</button>} />
+        actions={(r) => <button className="btn-outline py-1 text-xs" onClick={() => abrir(r)}>{r.rol === "Pendiente" ? "Aprobar" : <><Pencil className="h-3.5 w-3.5" /> Editar</>}</button>} />
 
       <div className="card mt-6 overflow-x-auto">
         <div className="p-5 pb-2"><h3 className="font-semibold">Permisos por rol</h3><p className="text-xs text-slate-500">Módulos que ve cada rol en el menú</p></div>
@@ -80,9 +95,11 @@ export default function Usuarios() {
         </table>
       </div>
 
-      <Modal open={!!edit} onClose={() => setEdit(null)} title={`Editar acceso · ${edit?.email ?? ""}`}
+      <Modal open={!!edit} onClose={() => setEdit(null)} title="Editar usuario"
         footer={<><button className="btn-outline" onClick={() => setEdit(null)}>Cancelar</button><button className="btn-primary" onClick={guardar}>Guardar</button></>}>
         <div className="space-y-4">
+          <Field label="Nombre que se muestra en el sistema"><input className="input" autoFocus placeholder="Ej. Jhon Bailón" value={nombre} onChange={(e) => setNombre(e.target.value)} /></Field>
+          <p className="-mt-2 text-xs text-slate-500">{edit?.email}</p>
           <Field label="Rol"><select className="input" value={rol} onChange={(e) => setRol(e.target.value as Rol)}>{ROLES.map((r) => <option key={r}>{r}</option>)}</select></Field>
           <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="h-4 w-4" checked={activo} onChange={(e) => setActivo(e.target.checked)} /> Cuenta activa (desmarca para bloquear el acceso)</label>
           <p className="text-xs text-slate-500">Puede ver: {rol === "Administrador" ? "todo el sistema" : PERMISOS[rol].map((r) => MODULOS[r]).join(", ") || "nada (pendiente)"}.</p>

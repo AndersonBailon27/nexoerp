@@ -90,7 +90,7 @@ export default function Contabilidad() {
       {tab === "compras" && registro(rc, tc, "080100")}
       {tab === "diario" && (
         <div className="card overflow-hidden">
-          <div className="flex justify-end border-b border-slate-200 p-3 dark:border-slate-800"><button className="btn-outline" onClick={bajarDiario}><Download className="h-4 w-4" /> Exportar a Excel (CSV)</button></div>
+          <div className="flex justify-end border-b border-slate-200 p-3 dark:border-slate-800"><button className="btn-outline" onClick={bajarDiario}><Download className="h-4 w-4" /> Exportar a Excel</button></div>
           <div className="max-h-[65vh] overflow-auto">
             <table className="w-full text-sm">
               <thead className="sticky top-0 bg-slate-50 dark:bg-slate-800"><tr><th className={th}>N.°</th><th className={th}>Fecha</th><th className={th}>Cuenta</th><th className={th}>Denominación / glosa</th><th className={cn(th, "text-right")}>Debe</th><th className={cn(th, "text-right")}>Haber</th></tr></thead>

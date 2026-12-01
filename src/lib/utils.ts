@@ -38,18 +38,27 @@ export function cn(...c: (string | false | null | undefined)[]) {
 }
 
 /** Exporta filas a CSV (se abre en Excel). */
-export function exportCSV(filename: string, rows: Record<string, unknown>[], columns: { key: string; label: string }[]) {
-  const esc = (v: unknown) => {
-    const s = v == null ? "" : String(v);
-    return /[";\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+/**
+ * Descarga una tabla como archivo de Excel (.xlsx) con los títulos en negrita.
+ * Antes se generaba CSV, que en Google Sheets del celular mostraba las tildes y la ñ mal.
+ */
+export async function exportCSV(filename: string, rows: Record<string, unknown>[], columns: { key: string; label: string }[]) {
+  const { default: writeXlsxFile } = await import("write-excel-file/browser");
+  const celda = (v: unknown) => {
+    if (v == null || v === "") return null;
+    if (typeof v === "number") return { value: v, type: Number, format: Number.isInteger(v) ? "0" : "#,##0.00" };
+    if (typeof v === "boolean") return v ? "Sí" : "No";
+    const s = String(v);
+    if (/^-?\d+(\.\d+)?$/.test(s) && s.length < 12 && !/^0\d/.test(s)) return { value: Number(s), type: Number, format: s.includes(".") ? "#,##0.00" : "0" };
+    if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return { value: new Date(s + "T12:00:00"), type: Date, format: "dd/mm/yyyy" };
+    return s;
   };
-  const csv = [columns.map((c) => esc(c.label)).join(";"), ...rows.map((r) => columns.map((c) => esc(r[c.key])).join(";"))].join("\n");
-  const blob = new Blob(["﻿" + csv], { type: "text/csv;charset=utf-8" });
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(blob);
-  a.download = filename + ".csv";
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  const data = [
+    columns.map((c) => ({ value: c.label, fontWeight: "bold" as const, backgroundColor: "#E8ECFB" })),
+    ...rows.map((r) => columns.map((c) => celda(r[c.key]))),
+  ];
+  const anchos = columns.map((c) => Math.min(50, Math.max(c.label.length, ...rows.slice(0, 200).map((r) => String(r[c.key] ?? "").length)) + 2));
+  await writeXlsxFile(data as never, { columns: anchos.map((width) => ({ width })), stickyRowsCount: 1, sheet: "Datos" }).toFile(filename.replace(/\.(csv|xlsx)$/i, "") + ".xlsx");
 }
 
 /** Valida el RUC con su dígito verificador (módulo 11 de SUNAT). */
