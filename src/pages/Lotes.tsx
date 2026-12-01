@@ -1,3 +1,4 @@
+import { useSoloLectura } from "../lib/auth";
 import { useState } from "react";
 import { AlarmClock, Ban, CalendarX2, Layers, Plus } from "lucide-react";
 import { DataTable } from "../components/DataTable";
@@ -12,6 +13,7 @@ export const diasPara = (f: string) => Math.round((new Date(f + "T12:00:00").get
 
 /** Lotes y fechas de vencimiento: se registran al comprar y se venden primero los que vencen antes. */
 export default function Lotes() {
+  const lectura = useSoloLectura();
   const lotes = useTable("lotes");
   const productos = useTable("productos");
   const { toast, confirm } = useUI();
@@ -44,7 +46,7 @@ export default function Lotes() {
   return (
     <>
       <PageHeader title="Lotes y vencimientos" subtitle="Controla las fechas de vencimiento: al vender se descuenta primero el lote que vence antes."
-        actions={<button className="btn-primary" onClick={() => setNuevo({ producto_id: "", lote: "", vencimiento: "", cantidad: 1 })}><Plus className="h-4 w-4" /> Lote de stock existente</button>} />
+        actions={lectura ? <span className="inline-flex items-center gap-1.5 rounded-lg bg-slate-100 px-3 py-2 text-xs font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300">Solo consulta</span> : <button className="btn-primary" onClick={() => setNuevo({ producto_id: "", lote: "", vencimiento: "", cantidad: 1 })}><Plus className="h-4 w-4" /> Lote de stock existente</button>} />
       <div className="mb-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard label="Lotes con stock" value={String(conStock.length)} icon={<Layers className="h-4 w-4" />} />
         <StatCard label="Vencen en 30 días" value={String(porVencer.length)} icon={<AlarmClock className="h-4 w-4" />} tone={porVencer.length ? "amber" : "green"} hint={fmtMoney(round2(porVencer.reduce((a, l) => a + costo(l), 0)))} />
@@ -62,7 +64,7 @@ export default function Lotes() {
           { key: "referencia", label: "Origen", className: "text-xs text-slate-500" },
           { key: "estado", label: "Estado", value: (l) => diasPara(l.vencimiento), render: (l) => l.cantidad <= 0 ? <Badge tone="gray">Agotado</Badge> : diasPara(l.vencimiento) < 0 ? <Badge tone="red">Vencido</Badge> : diasPara(l.vencimiento) <= 30 ? <Badge tone="amber">Por vencer</Badge> : <Badge tone="green">Vigente</Badge> },
         ]}
-        actions={(l) => l.cantidad > 0 && diasPara(l.vencimiento) < 0 ? <button className="btn-ghost p-1.5 text-red-500" title="Retirar del stock (merma)" onClick={() => darDeBaja(l)}><Ban className="h-4 w-4" /></button> : null} />
+        actions={(l) => !lectura && l.cantidad > 0 && diasPara(l.vencimiento) < 0 ? <button className="btn-ghost p-1.5 text-red-500" title="Retirar del stock (merma)" onClick={() => darDeBaja(l)}><Ban className="h-4 w-4" /></button> : null} />
 
       <Modal open={!!nuevo} onClose={() => setNuevo(null)} title="Registrar lote de stock existente"
         footer={<><button className="btn-outline" onClick={() => setNuevo(null)}>Cancelar</button><button className="btn-primary" onClick={guardar}>Guardar</button></>}>

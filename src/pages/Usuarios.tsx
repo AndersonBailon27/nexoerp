@@ -1,22 +1,37 @@
-import { useState } from "react";
-import { Pencil, ShieldCheck, UserCheck, UserPlus, Users } from "lucide-react";
+import { Fragment, useState } from "react";
+import { Check, Eye, Pencil, ShieldCheck, UserCheck, UserPlus, Users } from "lucide-react";
 import { DataTable } from "../components/DataTable";
 import { Badge, Field, Modal, PageHeader, StatCard, useUI } from "../components/ui";
 import * as db from "../lib/db";
 import { useTable } from "../lib/hooks";
-import { PERMISOS, useAuth } from "../lib/auth";
+import { acceso, INFO_ROL, MODULOS, ROLES, ROLES_ACTIVOS, useAuth } from "../lib/auth";
+import { cn } from "../lib/utils";
 import { isCloud } from "../lib/supabase";
 import type { Perfil, Rol } from "../lib/types";
 
-const ROLES: Rol[] = ["Administrador", "Vendedor", "Almacén", "Contador", "Pendiente"];
-const TONO: Record<Rol, string> = { Administrador: "blue", Vendedor: "green", "Almacén": "amber", Contador: "gray", Pendiente: "red" };
-const MODULOS: Record<string, string> = {
-  "/": "Panel", "/ventas": "Ventas", "/cotizaciones": "Cotizaciones", "/clientes": "Clientes", "/compras": "Compras", "/proveedores": "Proveedores",
-  "/productos": "Productos", "/kardex": "Kardex", "/finanzas": "Flujo de caja", "/cuentas": "Cobrar y pagar", "/reportes": "Reportes",
-  "/empleados": "Empleados", "/planillas": "Planillas", "/mi-portal": "Mi portal", "/gastos": "Gastos", "/pos": "Punto de venta",
-  "/ordenes": "Órdenes de compra", "/almacenes": "Almacenes", "/lotes": "Lotes y vencimientos", "/detracciones": "Detracciones",
-  "/contabilidad": "Contabilidad", "/bancos": "Bancos", "/presupuestos": "Presupuestos", "/activos": "Activos fijos", "/rrhh": "Panel RR.HH.", "/asistencia": "Asistencia", "/vacaciones": "Vacaciones y permisos", "/adelantos": "Adelantos", "/liquidaciones": "Liquidaciones",
-};
+const TONO = Object.fromEntries(ROLES.map((r) => [r, INFO_ROL[r].tono])) as Record<Rol, string>;
+const ICONO = { total: <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300" title="Acceso total"><Check className="h-3.5 w-3.5" /></span>,
+  consulta: <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-sky-100 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300" title="Solo consulta"><Eye className="h-3.5 w-3.5" /></span>,
+  no: <span className="text-slate-300 dark:text-slate-600">—</span> };
+
+/** Lo que puede hacer un rol, agrupado por área. */
+function DetalleRol({ rol }: { rol: Rol }) {
+  const grupos = [...new Set(MODULOS.map((m) => m.grupo))];
+  return (
+    <div className="space-y-2">
+      <p className="text-sm text-slate-600 dark:text-slate-300">{INFO_ROL[rol].resumen}</p>
+      {rol !== "Pendiente" && <div className="grid gap-2 sm:grid-cols-2">
+        {grupos.map((g) => {
+          const mods = MODULOS.filter((m) => m.grupo === g && acceso(rol, m.ruta) !== "no");
+          return mods.length ? <div key={g} className="rounded-lg border border-slate-200 p-2 dark:border-slate-800">
+            <p className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500">{g}</p>
+            {mods.map((m) => <p key={m.ruta} className="flex items-center justify-between gap-2 text-xs"><span>{m.nombre}</span>{acceso(rol, m.ruta) === "consulta" ? <span className="text-sky-600">solo consulta</span> : <span className="text-emerald-600">total</span>}</p>)}
+          </div> : null;
+        })}
+      </div>}
+    </div>
+  );
+}
 
 export default function Usuarios() {
   const { rows, loading, reload } = useTable("perfiles");
@@ -56,6 +71,9 @@ export default function Usuarios() {
   };
 
   const pend = rows.filter((r) => r.rol === "Pendiente" && r.activo);
+  const [rolVer, setRolVer] = useState<Rol>("Gerente");
+  const [grupo, setGrupo] = useState("Todos");
+  const grupos = ["Todos", ...new Set(MODULOS.map((m) => m.grupo))];
 
   return (
     <>
@@ -80,29 +98,56 @@ export default function Usuarios() {
         ]}
         actions={(r) => <button className="btn-outline py-1 text-xs" onClick={() => abrir(r)}>{r.rol === "Pendiente" ? "Aprobar" : <><Pencil className="h-3.5 w-3.5" /> Editar</>}</button>} />
 
-      <div className="card mt-6 overflow-x-auto">
-        <div className="p-5 pb-2"><h3 className="font-semibold">Permisos por rol</h3><p className="text-xs text-slate-500">Módulos que ve cada rol en el menú</p></div>
-        <table className="min-w-full text-sm">
-          <thead className="bg-slate-50 dark:bg-slate-900/60"><tr><th className="th">Módulo</th>{ROLES.slice(0, 4).map((r) => <th key={r} className="th text-center">{r}</th>)}</tr></thead>
-          <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-            {Object.entries(MODULOS).map(([ruta, nombre]) => (
-              <tr key={ruta}><td className="td">{nombre}</td>
-                {ROLES.slice(0, 4).map((r) => <td key={r} className="td text-center">{PERMISOS[r].includes("*") || PERMISOS[r].includes(ruta) ? <span className="text-emerald-600">●</span> : <span className="text-slate-300">—</span>}</td>)}
-              </tr>
+      <div className="mt-6 grid gap-6 xl:grid-cols-3">
+        <div className="card min-w-0 p-5">
+          <h3 className="font-semibold">Roles del sistema</h3>
+          <p className="mb-3 text-xs text-slate-500">Toca un rol para ver qué puede hacer.</p>
+          <div className="space-y-1.5">
+            {ROLES.map((r) => (
+              <button key={r} onClick={() => setRolVer(r)} className={cn("flex w-full items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left text-sm transition",
+                rolVer === r ? "border-brand-400 bg-brand-50 dark:border-brand-600 dark:bg-brand-500/10" : "border-slate-200 hover:bg-slate-50 dark:border-slate-800 dark:hover:bg-slate-800/50")}>
+                <span className="min-w-0"><span className="block font-medium">{r}</span><span className="block truncate text-xs text-slate-500">{INFO_ROL[r].quien}</span></span>
+                <Badge tone={INFO_ROL[r].tono}>{rows.filter((u) => u.rol === r).length}</Badge>
+              </button>
             ))}
-            <tr><td className="td">Usuarios y Configuración</td><td className="td text-center text-emerald-600">●</td>{[1, 2, 3].map((i) => <td key={i} className="td text-center text-slate-300">—</td>)}</tr>
-          </tbody>
-        </table>
+          </div>
+        </div>
+        <div className="card min-w-0 p-5 xl:col-span-2">
+          <div className="mb-3 flex flex-wrap items-center gap-2"><h3 className="font-semibold">{rolVer}</h3><Badge tone={INFO_ROL[rolVer].tono}>{rolVer === "Pendiente" ? "sin acceso" : `${MODULOS.filter((m) => acceso(rolVer, m.ruta) !== "no").length} módulos`}</Badge></div>
+          <DetalleRol rol={rolVer} />
+        </div>
       </div>
 
-      <Modal open={!!edit} onClose={() => setEdit(null)} title="Editar usuario"
+      <div className="card mt-6 min-w-0">
+        <div className="flex flex-wrap items-end justify-between gap-3 p-5 pb-3">
+          <div><h3 className="font-semibold">Matriz de permisos</h3>
+            <p className="flex flex-wrap items-center gap-3 text-xs text-slate-500"><span className="inline-flex items-center gap-1">{ICONO.total} acceso total</span><span className="inline-flex items-center gap-1">{ICONO.consulta} solo consulta</span><span className="inline-flex items-center gap-1">{ICONO.no} sin acceso</span></p></div>
+          <select className="input w-auto py-1.5 text-sm" value={grupo} onChange={(e) => setGrupo(e.target.value)}>{grupos.map((g) => <option key={g}>{g}</option>)}</select>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="min-w-[900px] w-full text-sm">
+            <thead className="bg-slate-50 dark:bg-slate-900/60"><tr><th className="th sticky left-0 z-10 bg-slate-50 dark:bg-slate-900">Módulo</th>{ROLES_ACTIVOS.map((r) => <th key={r} className="th text-center">{r}</th>)}</tr></thead>
+            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+              {MODULOS.filter((m) => grupo === "Todos" || m.grupo === grupo).map((m, i, arr) => (<Fragment key={m.ruta}>
+                {grupo === "Todos" && (i === 0 || arr[i - 1].grupo !== m.grupo) && <tr key={m.grupo} className="bg-slate-50/60 dark:bg-slate-900/30"><td colSpan={ROLES_ACTIVOS.length + 1} className="px-4 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-brand-600 dark:text-brand-300">{m.grupo}</td></tr>}
+                <tr><td className="td sticky left-0 bg-white font-medium dark:bg-slate-900">{m.nombre}</td>
+                  {ROLES_ACTIVOS.map((r) => <td key={r} className="td text-center">{ICONO[acceso(r, m.ruta)]}</td>)}
+                </tr>
+              </Fragment>))}
+            </tbody>
+          </table>
+        </div>
+        <p className="border-t border-slate-100 p-4 text-xs text-slate-500 dark:border-slate-800">Los datos son los mismos para todos (un producto, una venta o un cliente es uno solo en la empresa); el rol define qué módulos ve cada persona y si puede modificarlos o solo consultarlos. En la nube, además, la base de datos protege planillas, bancos, gastos y la configuración según el rol.</p>
+      </div>
+
+      <Modal open={!!edit} onClose={() => setEdit(null)} title="Editar usuario" size="lg"
         footer={<><button className="btn-outline" onClick={() => setEdit(null)}>Cancelar</button><button className="btn-primary" onClick={guardar}>Guardar</button></>}>
         <div className="space-y-4">
           <Field label="Nombre que se muestra en el sistema"><input className="input" autoFocus placeholder="Ej. Jhon Bailón" value={nombre} onChange={(e) => setNombre(e.target.value)} /></Field>
           <p className="-mt-2 text-xs text-slate-500">{edit?.email}</p>
           <Field label="Rol"><select className="input" value={rol} onChange={(e) => setRol(e.target.value as Rol)}>{ROLES.map((r) => <option key={r}>{r}</option>)}</select></Field>
           <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="h-4 w-4" checked={activo} onChange={(e) => setActivo(e.target.checked)} /> Cuenta activa (desmarca para bloquear el acceso)</label>
-          <p className="text-xs text-slate-500">Puede ver: {rol === "Administrador" ? "todo el sistema" : PERMISOS[rol].map((r) => MODULOS[r]).join(", ") || "nada (pendiente)"}.</p>
+          <div className="max-h-72 overflow-y-auto rounded-lg bg-slate-50 p-3 dark:bg-slate-800/40"><DetalleRol rol={rol} /></div>
         </div>
       </Modal>
       <Modal open={nuevo} onClose={() => setNuevo(false)} title="Agregar usuario (modo demo)"

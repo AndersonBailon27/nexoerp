@@ -1,3 +1,4 @@
+import { useSoloLectura } from "../lib/auth";
 import { imprimir } from "../lib/imprimir";
 import { useMemo, useState } from "react";
 import { Banknote, Calculator, Eye, FileText, Printer, Trash2, Users } from "lucide-react";
@@ -119,6 +120,7 @@ export function Boleta({ l, p, ingreso }: { l: LineaPlanilla; p: Pick<Planilla, 
 }
 
 export default function Planillas() {
+  const lectura = useSoloLectura();
   const { rows, loading, reload } = useTable("planillas");
   const empleados = useTable("empleados");
   const adelantos = useTable("adelantos");
@@ -156,7 +158,8 @@ export default function Planillas() {
 
   return (
     <>
-      <PageHeader title="Planillas" subtitle={`Remuneraciones, gratificaciones y CTS · RMV vigente S/ ${PARAMS.RMV.toLocaleString("es-PE")}`} />
+      <PageHeader title="Planillas y boletas" subtitle={`Remuneraciones, gratificaciones y CTS · RMV vigente S/ ${PARAMS.RMV.toLocaleString("es-PE")}`}
+        actions={lectura ? <span className="inline-flex items-center gap-1.5 rounded-lg bg-slate-100 px-3 py-2 text-xs font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300">Solo consulta</span> : undefined} />
       <div className="mb-6 grid gap-4 sm:grid-cols-3">
         <StatCard label="Trabajadores activos" value={String(activos)} icon={<Users className="h-4 w-4" />} />
         <StatCard label="Planillas por pagar" value={String(pendientes.length)} icon={<Calculator className="h-4 w-4" />} tone={pendientes.length ? "amber" : "green"} hint={pendientes.length ? fmtMoney(pendientes.reduce((a, p) => a + p.total_neto, 0)) + " netos" : undefined} />
@@ -179,7 +182,7 @@ export default function Planillas() {
               { key: "dni", label: "DNI" }, { key: "nombres", label: "Trabajador" }, { key: "sistema_pension", label: "Pensión" }, { key: "basico", label: "Básico" },
               { key: "asignacion", label: "Asig. familiar" }, { key: "bonificacion", label: "Bonificación" }, { key: "bruto", label: "Bruto" }, { key: "descuentos", label: "Descuentos" }, { key: "neto", label: "Neto" }, { key: "essalud", label: "EsSalud" },
             ])}>Exportar</button>
-            <button className="btn-primary" onClick={generar} disabled={busy || existe || !preview.length}><Calculator className="h-4 w-4" /> {existe ? "Ya generada" : "Generar planilla"}</button>
+            {!lectura && <button className="btn-primary" onClick={generar} disabled={busy || existe || !preview.length}><Calculator className="h-4 w-4" /> {existe ? "Ya generada" : "Generar planilla"}</button>}
           </div>
         </div>
         <div className="mt-4 grid gap-3 sm:grid-cols-4">
@@ -201,14 +204,14 @@ export default function Planillas() {
           { key: "estado", label: "Estado", render: (r) => <Badge tone={r.estado === "PAGADA" ? "green" : "amber"}>{r.estado}</Badge> },
         ]}
         actions={(r) => <>
-          {r.estado === "CALCULADA" && <button className="btn-outline py-1 text-xs" onClick={() => pagar(r)}><Banknote className="h-3.5 w-3.5" /> Pagar</button>}
+          {!lectura && r.estado === "CALCULADA" && <button className="btn-outline py-1 text-xs" onClick={() => pagar(r)}><Banknote className="h-3.5 w-3.5" /> Pagar</button>}
           <button className="btn-ghost p-1.5" onClick={() => setVer(r)} title="Ver"><Eye className="h-4 w-4" /></button>
         </>} />
 
       <Modal open={!!ver} onClose={() => setVer(null)} size="xl" title={ver ? `${nombreTipo(ver.tipo)} · ${semestre(ver.periodo, ver.tipo).nombre}` : ""}
         footer={ver && <>
-          {ver.estado === "CALCULADA" && <button className="btn-outline text-red-600" onClick={() => eliminar(ver)}><Trash2 className="h-4 w-4" /> Eliminar</button>}
-          {ver.estado === "CALCULADA" && <button className="btn-primary" onClick={() => pagar(ver)}><Banknote className="h-4 w-4" /> Marcar como pagada</button>}
+          {!lectura && ver.estado === "CALCULADA" && <button className="btn-outline text-red-600" onClick={() => eliminar(ver)}><Trash2 className="h-4 w-4" /> Eliminar</button>}
+          {!lectura && ver.estado === "CALCULADA" && <button className="btn-primary" onClick={() => pagar(ver)}><Banknote className="h-4 w-4" /> Marcar como pagada</button>}
         </>}>
         {ver && <TablaPlanilla lineas={ver.detalle} tipo={ver.tipo} onBoleta={(l) => setBoleta({ l, p: ver })} />}
         <p className="mt-3 text-xs text-slate-500">Pulsa el ícono de documento para ver e imprimir la boleta de cada trabajador.</p>

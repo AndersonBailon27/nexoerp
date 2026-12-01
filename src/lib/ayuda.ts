@@ -172,7 +172,7 @@ Escribe el **correo con el que entra al ERP** para que use Mi portal. Con el íc
     texto: `Para sumar a alguien:
 1. Pídele que se registre en la pantalla de inicio con su correo.
 2. Aparecerá en **Usuarios y roles** como **Pendiente**.
-3. Toca **Aprobar**, escribe su nombre y elige su rol: Vendedor, Almacén, Contador o Administrador.
+3. Toca **Aprobar**, escribe su nombre y elige su rol: Gerente, Vendedor, Cajero, Almacén, Compras, Contador, Tesorería, RR.HH. o Administrador. En **Usuarios y roles** está la matriz de permisos con lo que ve cada rol (total o solo consulta).
 - Cada rol ve solo los módulos que le corresponden.` },
   { id: "configuracion", titulo: "Configuración, SUNAT y copias de seguridad", ruta: "/configuracion", claves: "configuracion empresa datos ruc series sunat facturacion electronica nubefact token copia de seguridad backup restaurar datos de prueba",
     texto: `En **Configuración** (solo administrador):
@@ -222,8 +222,44 @@ const GUIA_ROL: Record<Exclude<Rol, "Pendiente">, string> = {
 3. **Detracciones**: depósitos y constancias.
 4. **Compras** y **Ventas**: revisión de comprobantes.
 5. **Presupuestos**, **Activos fijos** y **Reportes**.
-6. **Recursos humanos**: empleados, asistencia, vacaciones y permisos, adelantos, planillas y liquidaciones.
-7. **Gastos**: aprueba y reembolsa lo que rinden los trabajadores.`,
+6. **Empleados** y **Planillas**: consulta para el registro contable (la planilla la calcula RR.HH.).
+7. **Gastos**: aprueba y reembolsa lo que rinden los trabajadores.
+Ventas, compras, empleados y planillas los ves en **solo consulta**.`,
+  Gerente: `Como **Gerente** supervisas toda la empresa (todo menos usuarios y configuración). Tu día a día:
+1. **Panel principal**: ventas, utilidad, cobros vencidos, stock bajo y alertas.
+2. **Reportes**: ventas por producto, cliente y vendedor; rentabilidad.
+3. **Presupuestos** y **Flujo de caja**: cómo va el mes frente a lo planeado.
+4. **Gastos**, **Vacaciones y permisos** y **Adelantos**: aprueba lo que piden los trabajadores.
+5. **Panel de RR.HH.**: contratos por vencer y asistencia.
+6. **Historial de cambios**: quién modificó qué.`,
+  Cajero: `Como **Cajero** atiendes la caja. Usarás:
+1. **Punto de venta**: abre caja con el monto inicial, cobra (efectivo, tarjeta, Yape/Plin) y emite boleta o factura.
+2. Al terminar el turno, **cierra caja**: cuenta el efectivo y el sistema te dice si cuadra, sobra o falta.
+3. **Clientes**: registra al cliente con su DNI o RUC si pide factura.
+4. **Ventas** y **Productos**: solo consulta (reimprimir un comprobante, ver precio o stock).
+5. **Mi portal** y **Gastos**.
+Las anulaciones y devoluciones las hace un vendedor o el administrador.`,
+  Compras: `Como encargado de **Compras** abasteces a la empresa. Usarás:
+1. **Lotes** y **Productos** (consulta): qué falta o está por vencer.
+2. **Órdenes de compra**: pide a los proveedores y envíales la orden.
+3. **Compras**: registra la factura del proveedor (PDF o foto) con retenciones, percepciones y detracciones.
+4. **Proveedores**: datos, RUC y condiciones.
+5. **Cobrar y pagar**: programa y registra los pagos a proveedores.
+6. **Presupuestos** (consulta) y **Reportes**.`,
+  "Tesorería": `Como **Tesorería** manejas el dinero de la empresa. Usarás:
+1. **Flujo de caja**: ingresos y egresos del día.
+2. **Bancos**: cuentas, movimientos y conciliación con el extracto.
+3. **Cobrar y pagar**: cobranzas a clientes (con recordatorio por WhatsApp) y pagos a proveedores.
+4. **Detracciones**: depósitos en el Banco de la Nación.
+5. **Gastos**: aprueba y reembolsa lo que rinden los trabajadores.
+6. **Ventas**, **Compras** y **Presupuestos**: solo consulta.`,
+  "RR.HH.": `Como **RR.HH.** gestionas al personal. Usarás:
+1. **Panel de RR.HH.**: asistencia de hoy, contratos por vencer, cumpleaños y solicitudes.
+2. **Empleados y legajo**: altas, contrato, cuenta sueldo y ficha del trabajador.
+3. **Asistencia**: entradas, salidas, tardanzas y faltas.
+4. **Vacaciones y permisos** y **Adelantos y préstamos**: aprueba solicitudes.
+5. **Planillas y boletas**: sueldos, gratificaciones y CTS.
+6. **Liquidaciones**: beneficios sociales al cese.`,
 };
 
 const normalizar = (s: string) => s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9ñ ]/g, " ");
@@ -239,7 +275,7 @@ export function responder(pregunta: string, rol: Rol): Respuesta {
   const misRutas = rol === "Administrador" ? Object.keys(NOMBRES) : PERMISOS[rol] ?? [];
 
   // 1. ¿Pregunta por un rol o por "mis módulos"?
-  const roles: [Exclude<Rol, "Pendiente">, RegExp][] = [["Vendedor", /vendedor|vendedora|ventas? \(rol\)/], ["Almacén", /\balmacen\b|almacenero|almacenera|logistica/], ["Contador", /contador|contadora|contable/], ["Administrador", /administrador|admin\b|gerente|dueno/]];
+  const roles: [Exclude<Rol, "Pendiente">, RegExp][] = [["Vendedor", /vendedor|vendedora|ventas? \(rol\)/], ["Almacén", /\balmacen\b|almacenero|almacenera|logistica/], ["Contador", /contador|contadora|contable/], ["Gerente", /gerente|gerencia/], ["Cajero", /cajero|cajera/], ["Compras", /comprador|compradora|rol de compras|encargado de compras/], ["Tesorería", /tesorer/], ["RR.HH.", /\brrhh\b|recursos humanos \(rol\)|rol de rrhh|encargado de rrhh/], ["Administrador", /administrador|admin\b|dueno/]];
   const preguntaRol = roles.find(([, re]) => re.test(q) && /rol|modulo|uso|usar|hace|funcion|trabajo|tarea|ve |acceso|que hace|como es/.test(q + " "));
   const sobreMi = /(mis modulos|que modulos|que puedo|que hago|como empiezo|por donde empiezo|mi rol|que me toca|mi trabajo|como funciona el erp|como funciona el sistema|ayuda)/.test(q);
   // 2. Buscar el tema que más coincide
@@ -283,7 +319,12 @@ export function sugerenciasPara(rol: Rol): string[] {
     Vendedor: ["¿Qué módulos uso como vendedor?", "Vender en el Punto de venta (caja)", "Devolución o nota de crédito", "Rendir un gasto (boleta para reembolso)", "Cobrar a clientes y pagar a proveedores"],
     "Almacén": ["¿Qué módulos uso como almacén?", "Registrar una compra con la factura en PDF o foto", "Órdenes de compra (pedidos a proveedores)", "Lotes y fechas de vencimiento", "Almacenes y traslados"],
     Contador: ["¿Qué módulos uso como contador?", "Contabilidad, PLE e IGV", "Bancos y conciliación", "Planillas, gratificación y CTS", "Detracciones (SPOT)"],
-    Administrador: ["¿Qué hace el administrador?", "¿Qué módulos usa el vendedor?", "Usuarios, roles y nombres", "Configuración, SUNAT y copias de seguridad", "Rendir un gasto (boleta para reembolso)"],
+    Administrador: ["¿Qué hace el administrador?", "¿Qué módulos usa el cajero?", "Usuarios, roles y nombres", "Configuración, SUNAT y copias de seguridad", "Rendir un gasto (boleta para reembolso)"],
+    Gerente: ["¿Qué módulos uso como gerente?", "Reportes", "Presupuestos", "Rendir un gasto (boleta para reembolso)", "Recursos humanos (RR.HH.)"],
+    Cajero: ["¿Qué módulos uso como cajero?", "Vender en el Punto de venta (caja)", "Rendir un gasto (boleta para reembolso)"],
+    Compras: ["¿Qué módulos uso como comprador?", "Órdenes de compra (pedidos a proveedores)", "Registrar una compra con la factura en PDF o foto", "Cobrar a clientes y pagar a proveedores"],
+    "Tesorería": ["¿Qué módulos uso como tesorero?", "Bancos y conciliación", "Cobrar a clientes y pagar a proveedores", "Detracciones (SPOT)"],
+    "RR.HH.": ["¿Qué módulos uso como RR.HH.?", "Registrar trabajadores (legajo)", "Adelantos de sueldo y préstamos", "Vacaciones, permisos y descansos médicos"],
     Pendiente: ["Usuarios, roles y nombres"],
   };
   return base[rol] ?? base.Vendedor;

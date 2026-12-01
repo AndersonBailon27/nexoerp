@@ -6,7 +6,7 @@ import {
   Eye, ArrowRightLeft, BadgePercent, Banknote, CalendarCheck2, CalendarClock, Download, PiggyBank, UserRound, BarChart3, BookOpen, Boxes, ClipboardCheck, History, Landmark, Store, Building2, Calculator, ClipboardList, Cloud, FileText, HandCoins, HardDrive, LayoutDashboard, LogOut, Menu, Moon, Receipt,
   ChevronDown, Coins, Gauge, Palmtree, UserMinus, Settings, ShieldCheck, ShoppingCart, Sun, Truck, UserCog, Users, Wallet, X,
 } from "lucide-react";
-import { puede, useAuth } from "../lib/auth";
+import { puede, ROLES_ACTIVOS, useAuth } from "../lib/auth";
 import { isCloud } from "../lib/supabase";
 import { cn } from "../lib/utils";
 
@@ -156,7 +156,7 @@ export function Layout() {
             <label className="flex items-center gap-1.5 rounded-lg border border-slate-200 px-2 py-1 text-xs dark:border-slate-700" title="Ver el sistema como otro rol">
               <Eye className="h-4 w-4 text-brand-600" /><span className="hidden md:inline text-slate-500">Ver como</span>
               <select className="bg-transparent text-xs font-medium outline-none" value={user?.rol} onChange={(e) => cambiarVista(e.target.value)}>
-                {(["Administrador", "Vendedor", "Almacén", "Contador"] as const).map((r) => <option key={r} value={r}>{r}</option>)}
+                {ROLES_ACTIVOS.map((r) => <option key={r} value={r}>{r}</option>)}
               </select>
             </label>
           )}

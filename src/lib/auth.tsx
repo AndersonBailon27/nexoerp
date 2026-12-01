@@ -1,4 +1,6 @@
 import { useLocation } from "react-router-dom";
+import { soloLectura } from "./roles";
+export { acceso, apruebaGastos, gestionaPersonal, INFO_ROL, MODULOS, PERMISOS, puede, ROLES, ROLES_ACTIVOS, SOLO_LECTURA, soloLectura } from "./roles";
 import { createContext, ReactNode, useCallback, useContext, useEffect, useState } from "react";
 import { supabase } from "./supabase";
 import * as db from "./db";
@@ -22,25 +24,10 @@ const AuthCtx = createContext<Ctx>(null!);
 const KEY = "nexoerp:session";
 
 export const DEMO_PASSWORD = "demo123";
-export const DEMO_USERS = ["admin@nexoerp.pe", "ventas@nexoerp.pe", "almacen@nexoerp.pe", "contabilidad@nexoerp.pe"];
+export const DEMO_USERS = ["admin@nexoerp.pe", "gerencia@nexoerp.pe", "ventas@nexoerp.pe", "caja@nexoerp.pe", "almacen@nexoerp.pe", "compras@nexoerp.pe", "contabilidad@nexoerp.pe", "tesoreria@nexoerp.pe", "rrhh@nexoerp.pe"];
 
 /** Qué módulos ve cada rol (las rutas coinciden con el menú). */
-export const PERMISOS: Record<Rol, string[]> = {
-  Administrador: ["*"],
-  Vendedor: ["/", "/mi-portal", "/gastos", "/pos", "/ventas", "/cotizaciones", "/clientes", "/cuentas", "/productos", "/kardex"],
-  "Almacén": ["/", "/mi-portal", "/gastos", "/lotes", "/compras", "/ordenes", "/proveedores", "/productos", "/almacenes", "/kardex"],
-  Contador: ["/", "/mi-portal", "/gastos", "/bancos", "/presupuestos", "/activos", "/rrhh", "/asistencia", "/vacaciones", "/adelantos", "/liquidaciones", "/ventas", "/compras", "/detracciones", "/finanzas", "/cuentas", "/contabilidad", "/reportes", "/empleados", "/planillas"],
-  Pendiente: [],
-};
 /** Quién aprueba y reembolsa los gastos rendidos por los trabajadores. */
-export const apruebaGastos = (rol: Rol | undefined) => rol === "Administrador" || rol === "Contador";
-export const puede = (rol: Rol | undefined, ruta: string) => !!rol && (PERMISOS[rol].includes("*") || PERMISOS[rol].includes(ruta));
-/** Módulos compartidos que ciertos roles solo pueden CONSULTAR (no crear, editar, anular ni eliminar). */
-export const SOLO_LECTURA: Partial<Record<Rol, string[]>> = {
-  Vendedor: ["/productos", "/kardex"],
-  Contador: ["/ventas"],
-};
-export const soloLectura = (rol: Rol | undefined, ruta: string) => !!rol && (SOLO_LECTURA[rol]?.includes(ruta) ?? false);
 /** true si el usuario actual solo puede ver (no modificar) el módulo abierto. */
 export function useSoloLectura() {
   const { user } = useContext(AuthCtx);

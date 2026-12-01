@@ -95,7 +95,7 @@ export function buildSeed() {
     fecha_ingreso: String(fecha_ingreso), estado: "ACTIVO" as const, created_at: iso(now),
     sistema_pension: (["AFP Integra", "ONP", "AFP Prima", "AFP Habitat", "ONP"] as const)[i],
     asignacion_familiar: (["SI", "SI", "NO", "SI", "NO"] as const)[i],
-    email: ([null, "contabilidad@nexoerp.pe", "almacen@nexoerp.pe", "ventas@nexoerp.pe", null] as const)[i], fecha_cese: null,
+    email: (["gerencia@nexoerp.pe", "contabilidad@nexoerp.pe", "almacen@nexoerp.pe", "ventas@nexoerp.pe", "caja@nexoerp.pe"] as const)[i], fecha_cese: null,
     ...legajo(i),
   }));
 
@@ -262,7 +262,9 @@ export function buildSeed() {
 
   const perfiles: Perfil[] = [
     ["admin@nexoerp.pe", "Administrador", "Administrador"], ["ventas@nexoerp.pe", "Diana Flores", "Vendedor"],
-    ["almacen@nexoerp.pe", "Jorge Quispe", "Almacén"], ["contabilidad@nexoerp.pe", "Ana Lucía Torres", "Contador"], ["nuevo.usuario@gmail.com", "nuevo.usuario", "Pendiente"],
+    ["almacen@nexoerp.pe", "Jorge Quispe", "Almacén"], ["contabilidad@nexoerp.pe", "Ana Lucía Torres", "Contador"],
+    ["gerencia@nexoerp.pe", "Luis Ramos", "Gerente"], ["caja@nexoerp.pe", "Kevin Salazar", "Cajero"], ["compras@nexoerp.pe", "Patricia Núñez", "Compras"],
+    ["tesoreria@nexoerp.pe", "Ricardo Medina", "Tesorería"], ["rrhh@nexoerp.pe", "Carmen Rojas", "RR.HH."], ["nuevo.usuario@gmail.com", "nuevo.usuario", "Pendiente"],
   ].map(([email, nombre, rol]) => ({ id: id("usr"), email, nombre, rol: rol as Perfil["rol"], activo: true, created_at: iso(now) }));
 
   // Categorías de gasto: las compras de proveedores de mercadería van a inventario; el transporte, a fletes

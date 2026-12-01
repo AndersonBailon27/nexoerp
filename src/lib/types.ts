@@ -267,7 +267,7 @@ export interface Auditoria extends Base {
   resumen: string;
 }
 
-export type Rol = "Administrador" | "Vendedor" | "Almacén" | "Contador" | "Pendiente";
+export type Rol = "Administrador" | "Gerente" | "Vendedor" | "Cajero" | "Almacén" | "Compras" | "Contador" | "Tesorería" | "RR.HH." | "Pendiente";
 export interface Perfil extends Base {
   email: string;
   nombre: string;
