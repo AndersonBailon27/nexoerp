@@ -98,7 +98,7 @@ export async function restaurar<K extends TableName>(t: K, rows: Tables[K][]): P
   if (!rows.length) return 0;
   if (supabase) {
     for (let i = 0; i < rows.length; i += 500) {
-      const { error } = await supabase.from(t).upsert(rows.slice(i, i + 500) as never, { onConflict: "id" });
+      const { error } = await supabase.from(t).upsert(rows.slice(i, i + 500) as never, { onConflict: "id", defaultToNull: false }); // campos que falten usan su valor por defecto
       if (error) throw new Error(`${t}: ${error.message}`);
     }
   } else {
