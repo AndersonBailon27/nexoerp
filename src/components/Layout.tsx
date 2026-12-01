@@ -1,8 +1,9 @@
 import { Asistente } from "./Asistente";
+import type { Rol } from "../lib/types";
 import { ReactNode, useEffect, useState } from "react";
-import { NavLink, Outlet, useLocation } from "react-router-dom";
+import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import {
-  ArrowRightLeft, BadgePercent, Banknote, CalendarCheck2, CalendarClock, Download, PiggyBank, UserRound, BarChart3, BookOpen, Boxes, ClipboardCheck, History, Landmark, Store, Building2, Calculator, ClipboardList, Cloud, FileText, HandCoins, HardDrive, LayoutDashboard, LogOut, Menu, Moon, Receipt,
+  Eye, ArrowRightLeft, BadgePercent, Banknote, CalendarCheck2, CalendarClock, Download, PiggyBank, UserRound, BarChart3, BookOpen, Boxes, ClipboardCheck, History, Landmark, Store, Building2, Calculator, ClipboardList, Cloud, FileText, HandCoins, HardDrive, LayoutDashboard, LogOut, Menu, Moon, Receipt,
   Settings, ShieldCheck, ShoppingCart, Sun, Truck, UserCog, Users, Wallet, X,
 } from "lucide-react";
 import { puede, useAuth } from "../lib/auth";
@@ -76,7 +77,10 @@ function useInstalar() {
 
 export function Layout() {
   const instalar = useInstalar();
-  const { user, logout } = useAuth();
+  const { user, logout, rolReal, verComo } = useAuth();
+  const navegar = useNavigate();
+  const viendoComo = rolReal === "Administrador" && user?.rol !== "Administrador" ? user?.rol : null;
+  const cambiarVista = (r: string) => { verComo(r === "Administrador" ? null : (r as Rol)); navegar("/"); };
   const [dark, setDark] = useDark();
   const [mobile, setMobile] = useState(false);
   const loc = useLocation();
@@ -132,6 +136,14 @@ export function Layout() {
         <header className="no-print sticky top-0 z-20 flex h-16 items-center gap-3 border-b border-slate-200 bg-white/80 px-4 backdrop-blur sm:px-6 dark:border-slate-800 dark:bg-slate-950/80">
           <button className="btn-ghost p-2 lg:hidden" onClick={() => setMobile(true)} aria-label="Abrir menú"><Menu className="h-5 w-5" /></button>
           <div className="flex-1" />
+          {rolReal === "Administrador" && (
+            <label className="flex items-center gap-1.5 rounded-lg border border-slate-200 px-2 py-1 text-xs dark:border-slate-700" title="Ver el sistema como otro rol">
+              <Eye className="h-4 w-4 text-brand-600" /><span className="hidden md:inline text-slate-500">Ver como</span>
+              <select className="bg-transparent text-xs font-medium outline-none" value={user?.rol} onChange={(e) => cambiarVista(e.target.value)}>
+                {(["Administrador", "Vendedor", "Almacén", "Contador"] as const).map((r) => <option key={r} value={r}>{r}</option>)}
+              </select>
+            </label>
+          )}
           {instalar && <button className="btn-outline py-1.5 text-xs" onClick={instalar} title="Instalar NexoERP como aplicación"><Download className="h-4 w-4" /> Instalar app</button>}
           <button className="btn-ghost p-2" onClick={() => setDark(!dark)} title="Cambiar tema" aria-label="Cambiar tema">{dark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}</button>
           <div className="flex items-center gap-3 border-l border-slate-200 pl-3 dark:border-slate-800">
@@ -145,6 +157,12 @@ export function Layout() {
             <button className="btn-ghost p-2" onClick={logout} title="Cerrar sesión" aria-label="Cerrar sesión"><LogOut className="h-4 w-4" /></button>
           </div>
         </header>
+        {viendoComo && (
+          <div className="no-print flex flex-wrap items-center justify-center gap-x-3 gap-y-1 bg-amber-400 px-4 py-2 text-center text-sm font-medium text-amber-950">
+            <Eye className="h-4 w-4" /> Estás viendo el sistema como <b>{viendoComo}</b>: el menú y los permisos son los de ese rol.
+            <button className="rounded-md bg-amber-950 px-2.5 py-1 text-xs font-semibold text-amber-50" onClick={() => cambiarVista("Administrador")}>Volver a Administrador</button>
+          </div>
+        )}
         <main className="mx-auto max-w-7xl p-4 sm:p-6 lg:p-8">
           {permitido ? <Outlet /> : (
             <div className="card p-10 text-center">

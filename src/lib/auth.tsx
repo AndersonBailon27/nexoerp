@@ -11,7 +11,12 @@ interface Ctx {
   register: (email: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
   refresh: () => Promise<void>;
+  /** Rol real del usuario (distinto de user.rol cuando el administrador usa "Ver como"). */
+  rolReal: Rol | null;
+  /** Solo administrador: ver el sistema como otro rol (null para volver). */
+  verComo: (rol: Rol | null) => void;
 }
+const VISTA = "nexoerp:ver-como";
 const AuthCtx = createContext<Ctx>(null!);
 const KEY = "nexoerp:session";
 
@@ -34,6 +39,7 @@ const toUser = (p: Perfil): User => ({ email: p.email, nombre: p.nombre || p.ema
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
+  const [vista, setVista] = useState<Rol | null>(() => { try { return (sessionStorage.getItem(VISTA) as Rol) || null; } catch { return null; } });
   const [loading, setLoading] = useState(true);
   useEffect(() => { db.setUsuarioActual(user?.email ?? "sistema"); }, [user]);
 
@@ -93,7 +99,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(null);
   };
 
-  return <AuthCtx.Provider value={{ user, loading, login, register, logout, refresh: cargarPerfil }}>{children}</AuthCtx.Provider>;
+  const verComo = (rol: Rol | null) => {
+    setVista(rol);
+    try { if (rol) sessionStorage.setItem(VISTA, rol); else sessionStorage.removeItem(VISTA); } catch { /* */ }
+  };
+  // "Ver como": el administrador navega con el menú y los permisos de otro rol (la base de datos sigue usando su rol real)
+  const efectivo = user && user.rol === "Administrador" && vista && vista !== "Administrador" ? { ...user, rol: vista } : user;
+  const salir = async () => { verComo(null); await logout(); };
+
+  return <AuthCtx.Provider value={{ user: efectivo, loading, login, register, logout: salir, refresh: cargarPerfil, rolReal: user?.rol ?? null, verComo }}>{children}</AuthCtx.Provider>;
 }
 
 export const useAuth = () => useContext(AuthCtx);
