@@ -5,7 +5,7 @@ import { saldoDe } from "../lib/ops";
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Badge, PageHeader, Spinner, StatCard } from "../components/ui";
 import { useTable } from "../lib/hooks";
-import { puede, useAuth } from "../lib/auth";
+import { apruebaGastos, puede, useAuth } from "../lib/auth";
 import { fmtDate, fmtMoney, today } from "../lib/utils";
 
 const MESES = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"];
@@ -29,6 +29,7 @@ export default function Dashboard() {
   const cotizaciones = useTable("cotizaciones");
   const ordenes = useTable("ordenes_compra");
   const cajas = useTable("cajas");
+  const gastos = useTable("gastos");
 
   if (ventas.loading || productos.loading || finanzas.loading || compras.loading) return <Spinner />;
 
@@ -70,6 +71,7 @@ export default function Dashboard() {
   const cotVence = cotizaciones.rows.filter((c) => c.estado === "PENDIENTE" && c.validez >= hoy && c.validez <= en(3));
   const pedAprobar = ordenes.rows.filter((o) => o.estado === "PENDIENTE");
   const pedAtrasado = ordenes.rows.filter((o) => o.estado === "APROBADA" && o.fecha_entrega && o.fecha_entrega < hoy);
+  const gastosPend = gastos.rows.filter((g) => g.estado === "PENDIENTE" || g.estado === "APROBADO");
   const cajaVieja = cajas.rows.filter((c) => c.estado === "ABIERTA" && c.apertura.slice(0, 10) < hoy);
   const suma = (a: { total: number }[], f: (x: never) => number = saldoDe as never) => a.reduce((s, x) => s + f(x as never), 0);
   const alertas: { ruta: string; tono: "red" | "amber" | "blue"; texto: ReactNode }[] = [
@@ -81,6 +83,7 @@ export default function Dashboard() {
     cotVence.length && { ruta: "/cotizaciones", tono: "blue" as const, texto: <><b>{cotVence.length}</b> cotización(es) pendientes vencen en 3 días: buen momento para llamar al cliente</> },
     pedAprobar.length && { ruta: "/ordenes", tono: "blue" as const, texto: <><b>{pedAprobar.length}</b> pedido(s) a proveedores esperan aprobación</> },
     pedAtrasado.length && { ruta: "/ordenes", tono: "red" as const, texto: <><b>{pedAtrasado.length}</b> pedido(s) aprobados con la entrega atrasada</> },
+    apruebaGastos(user?.rol) && gastosPend.length && { ruta: "/gastos", tono: "amber" as const, texto: <><b>{gastosPend.length}</b> gasto(s) de trabajadores por aprobar o devolver ({fmtMoney(gastosPend.reduce((a, g) => a + g.total, 0))})</> },
     cajaVieja.length && { ruta: "/pos", tono: "amber" as const, texto: <><b>{cajaVieja.length}</b> caja(s) quedaron abiertas desde un día anterior</> },
   ].filter((a): a is { ruta: string; tono: "red" | "amber" | "blue"; texto: JSX.Element } => !!a && puede(user?.rol, a.ruta));
 

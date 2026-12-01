@@ -1,5 +1,5 @@
 import * as db from "./db";
-import type { Almacen, Caja, Compra, Cotizacion, Empleado, Item, OrdenCompra, Planilla, Producto, Traslado, Venta } from "./types";
+import type { Gasto, Almacen, Caja, Compra, Cotizacion, Empleado, Item, OrdenCompra, Planilla, Producto, Traslado, Venta } from "./types";
 import { desglose, round2, today } from "./utils";
 import { calcular, semestre, totales } from "./planilla";
 
@@ -312,4 +312,40 @@ export async function cerrarCaja(c: Caja, contado: number) {
   const esperado = round2(c.monto_inicial + c.ventas);
   await db.update("cajas", c.id, { estado: "CERRADA", cierre: new Date().toISOString(), esperado, contado: round2(contado), diferencia: round2(contado - esperado) });
   return { esperado, diferencia: round2(contado - esperado) };
+}
+
+/* ---------------- Gastos de trabajadores (reembolsos) ---------------- */
+
+export const CATEGORIAS_REEMBOLSO = ["Movilidad y taxis", "Alimentación", "Viáticos", "Combustible", "Útiles y suministros", "Peajes y estacionamiento", "Courier y envíos", "Mantenimiento", "Otros gastos"];
+
+/** Tipo de comprobante según el texto leído de la foto. */
+export function tipoComprobante(texto: string): Gasto["tipo_doc"] {
+  const t = texto.slice(0, 600);
+  if (/boleta/i.test(t) || /\bB[A-Z0-9]{3}\s*-\s*\d/.test(t)) return "BOLETA";
+  if (/factura/i.test(t)) return "FACTURA";
+  if (/ticket|m[aá]quina registradora|serie\s*n?[°º]?\s*:?\s*[A-Z0-9]{8,}/i.test(t)) return "TICKET";
+  if (/recibo/i.test(t)) return "RECIBO";
+  return "OTRO";
+}
+
+/** Sugiere la categoría del gasto por las palabras del comprobante. */
+export function categoriaReembolso(texto: string): string {
+  const t = texto.toLowerCase();
+  if (/taxi|uber|cabify|indriver|didi|movilidad|pasaje|bus\b|colectivo/.test(t)) return "Movilidad y taxis";
+  if (/peaje|estacionamiento|parking|playa de/.test(t)) return "Peajes y estacionamiento";
+  if (/grifo|gasolina|diesel|gnv|glp|combustible|primax|repsol|pecsa|petroper/.test(t)) return "Combustible";
+  if (/hotel|hospedaje|hostal|alojamiento/.test(t)) return "Viáticos";
+  if (/restaurant|pollo|chifa|men[uú]|almuerzo|cena|desayuno|caf[eé]|bebida|gaseosa|comida|sanguch|pizza|kfc|bembos|norky/.test(t)) return "Alimentación";
+  if (/olva|shalom|serpost|courier|env[ií]o|encomienda/.test(t)) return "Courier y envíos";
+  if (/papel|lapicero|tinta|t[oó]ner|[uú]tiles|librer[ií]a|tai loy|cuaderno/.test(t)) return "Útiles y suministros";
+  if (/ferreter|repuesto|reparaci|mantenimiento|sodimac|promart/.test(t)) return "Mantenimiento";
+  return "Otros gastos";
+}
+
+/** Paga al trabajador lo que gastó: queda como egreso en el flujo de caja con su categoría. */
+export async function reembolsarGasto(g: Gasto, metodo: string, fecha: string, revisor: string) {
+  if (g.estado === "REEMBOLSADO") throw new Error("Este gasto ya fue reembolsado");
+  if (g.estado === "RECHAZADO") throw new Error("No se puede reembolsar un gasto rechazado");
+  await db.update("gastos", g.id, { estado: "REEMBOLSADO", metodo_reembolso: metodo, fecha_reembolso: fecha, revisado_por: g.revisado_por ?? revisor });
+  await db.insert("finanzas", { fecha, tipo: "EGRESO", categoria: g.categoria, descripcion: `Reembolso a ${g.trabajador}: ${g.descripcion || g.proveedor_nombre}`, monto: round2(g.total), referencia: g.numero ?? undefined });
 }

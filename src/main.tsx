@@ -24,6 +24,7 @@ const Contabilidad = lazy(() => import("./pages/Contabilidad"));
 const Pos = lazy(() => import("./pages/Pos"));
 const Almacenes = lazy(() => import("./pages/Almacenes"));
 const Auditoria = lazy(() => import("./pages/Auditoria"));
+const Gastos = lazy(() => import("./pages/Gastos"));
 
 try { if (localStorage.getItem("nexoerp:dark") === "1") document.documentElement.classList.add("dark"); } catch { /* */ }
 
@@ -58,6 +59,7 @@ function App() {
         <Route path="pos" element={<Pos />} />
         <Route path="almacenes" element={<Almacenes />} />
         <Route path="auditoria" element={<Auditoria />} />
+        <Route path="gastos" element={<Gastos />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>

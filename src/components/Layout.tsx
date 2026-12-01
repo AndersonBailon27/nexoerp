@@ -1,7 +1,7 @@
 import { ReactNode, useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import {
-  ArrowRightLeft, Download, BarChart3, BookOpen, Boxes, ClipboardCheck, History, Landmark, Store, Building2, Calculator, ClipboardList, Cloud, FileText, HandCoins, HardDrive, LayoutDashboard, LogOut, Menu, Moon, Receipt,
+  ArrowRightLeft, Banknote, Download, BarChart3, BookOpen, Boxes, ClipboardCheck, History, Landmark, Store, Building2, Calculator, ClipboardList, Cloud, FileText, HandCoins, HardDrive, LayoutDashboard, LogOut, Menu, Moon, Receipt,
   Settings, ShieldCheck, ShoppingCart, Sun, Truck, UserCog, Users, Wallet, X,
 } from "lucide-react";
 import { puede, useAuth } from "../lib/auth";
@@ -9,7 +9,8 @@ import { isCloud } from "../lib/supabase";
 import { cn } from "../lib/utils";
 
 const nav: { group: string; items: { to: string; label: string; icon: ReactNode }[] }[] = [
-  { group: "General", items: [{ to: "/", label: "Panel principal", icon: <LayoutDashboard className="h-4 w-4" /> }] },
+  { group: "General", items: [{ to: "/", label: "Panel principal", icon: <LayoutDashboard className="h-4 w-4" /> },
+    { to: "/gastos", label: "Gastos", icon: <Banknote className="h-4 w-4" /> }] },
   { group: "Comercial", items: [
     { to: "/pos", label: "Punto de venta", icon: <Store className="h-4 w-4" /> },
     { to: "/ventas", label: "Ventas", icon: <Receipt className="h-4 w-4" /> },

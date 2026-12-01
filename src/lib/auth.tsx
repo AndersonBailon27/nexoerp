@@ -21,11 +21,13 @@ export const DEMO_USERS = ["admin@nexoerp.pe", "ventas@nexoerp.pe", "almacen@nex
 /** Qué módulos ve cada rol (las rutas coinciden con el menú). */
 export const PERMISOS: Record<Rol, string[]> = {
   Administrador: ["*"],
-  Vendedor: ["/", "/pos", "/ventas", "/cotizaciones", "/clientes", "/cuentas", "/productos", "/kardex"],
-  "Almacén": ["/", "/compras", "/ordenes", "/proveedores", "/productos", "/almacenes", "/kardex"],
-  Contador: ["/", "/ventas", "/compras", "/detracciones", "/finanzas", "/cuentas", "/contabilidad", "/reportes", "/empleados", "/planillas"],
+  Vendedor: ["/", "/gastos", "/pos", "/ventas", "/cotizaciones", "/clientes", "/cuentas", "/productos", "/kardex"],
+  "Almacén": ["/", "/gastos", "/compras", "/ordenes", "/proveedores", "/productos", "/almacenes", "/kardex"],
+  Contador: ["/", "/gastos", "/ventas", "/compras", "/detracciones", "/finanzas", "/cuentas", "/contabilidad", "/reportes", "/empleados", "/planillas"],
   Pendiente: [],
 };
+/** Quién aprueba y reembolsa los gastos rendidos por los trabajadores. */
+export const apruebaGastos = (rol: Rol | undefined) => rol === "Administrador" || rol === "Contador";
 export const puede = (rol: Rol | undefined, ruta: string) => !!rol && (PERMISOS[rol].includes("*") || PERMISOS[rol].includes(ruta));
 
 const toUser = (p: Perfil): User => ({ email: p.email, nombre: p.nombre || p.email.split("@")[0], rol: p.rol, activo: p.activo });

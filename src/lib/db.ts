@@ -19,7 +19,7 @@ const SIN_AUDITAR = new Set<string>(["auditoria", "kardex", "finanzas", "pagos"]
 const NOMBRE_TABLA: Record<string, string> = {
   ventas: "Venta", compras: "Compra", clientes: "Cliente", proveedores: "Proveedor", productos: "Producto", empleados: "Empleado",
   cotizaciones: "Cotización", planillas: "Planilla", perfiles: "Usuario", empresa: "Empresa", ordenes_compra: "Orden de compra",
-  almacenes: "Almacén", traslados: "Traslado", cajas: "Caja",
+  almacenes: "Almacén", traslados: "Traslado", cajas: "Caja", gastos: "Gasto por reembolsar",
 };
 function describir(r: Record<string, unknown> | undefined) {
   if (!r) return "";
@@ -51,14 +51,14 @@ function ensureSeed(force = false) {
   if (seeded && !force) return;
   seeded = true;
   let has = false;
-  try { has = !!localStorage.getItem(PREFIX + "seeded-v5"); } catch { /* */ }
+  try { has = !!localStorage.getItem(PREFIX + "seeded-v7"); } catch { /* */ }
   if (has && !force) return;
   const seed = buildSeed();
   for (const [t, rows] of Object.entries(seed)) {
     memory[t] = rows;
     try { localStorage.setItem(PREFIX + t, JSON.stringify(rows)); } catch { /* */ }
   }
-  try { localStorage.setItem(PREFIX + "seeded-v5", "1"); } catch { /* */ }
+  try { localStorage.setItem(PREFIX + "seeded-v7", "1"); } catch { /* */ }
 }
 
 export function resetDemo() {

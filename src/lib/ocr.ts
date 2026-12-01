@@ -680,7 +680,10 @@ export async function leerFacturas(file: File, rucPropio: string | undefined, on
     metodos = ["ocr"]; vacias = [false];
   }
   onProgress("Listo", 100);
-  return separarFacturas(textos).map((g) => ({
+  let grupos = separarFacturas(textos);
+  // Boletas, tickets o recibos sin cabecera de factura electrónica: se lee todo como un solo comprobante
+  if (!grupos.length && textos.some((t) => t.trim())) grupos = [{ texto: textos.join("\n"), paginas: textos.map((_, i) => i), omitidas: [] }];
+  return grupos.map((g) => ({
     ...extraer(g.texto, rucPropio),
     texto: g.texto,
     metodo: g.paginas.some((p) => metodos[p] === "ocr") ? "ocr" : "pdf-texto",

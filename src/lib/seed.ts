@@ -1,4 +1,4 @@
-import type { Almacen, Auditoria, Caja, OrdenCompra, Traslado, Cliente, Compra, Cotizacion, Empleado, Empresa, Item, Kardex, MovFinanza, Pago, Perfil, Planilla, Producto, Proveedor, Venta } from "./types";
+import type { Gasto, Almacen, Auditoria, Caja, OrdenCompra, Traslado, Cliente, Compra, Cotizacion, Empleado, Empresa, Item, Kardex, MovFinanza, Pago, Perfil, Planilla, Producto, Proveedor, Venta } from "./types";
 import { calcular, totales } from "./planilla";
 import { desglose, round2 } from "./utils";
 
@@ -282,11 +282,26 @@ export function buildSeed() {
     estado: "CERRADA", cierre: new Date(ayer.setHours(18, 30, 0, 0)).toISOString(), esperado: 1045.6, contado: 1045.6, diferencia: 0, created_at: iso(ayer) }];
   const auditoria: Auditoria[] = [];
 
+  // Gastos rendidos por trabajadores (boletas de movilidad, almuerzos, combustible)
+  const g = (dias: number, usuario: string, trabajador: string, tipo_doc: Gasto["tipo_doc"], numero: string | null, ruc: string | null, comercio: string, descripcion: string, categoria: string, total: number, estado: Gasto["estado"], extra: Partial<Gasto> = {}): Gasto => {
+    const d = new Date(now.getTime() - dias * 86400000);
+    const local = (x: Date) => new Date(x.getTime() - x.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+    return { id: id("gas"), fecha: local(d), usuario, trabajador, empleado_id: null, tipo_doc, numero, proveedor_ruc: ruc, proveedor_nombre: comercio, descripcion, categoria, total, igv: tipo_doc === "FACTURA" ? round2(total - total / 1.18) : 0,
+      archivo: null, estado, observacion: null, revisado_por: estado === "PENDIENTE" ? null : "Administrador", metodo_reembolso: null, fecha_reembolso: null, created_at: iso(d), ...extra };
+  };
+  const gastos: Gasto[] = [
+    g(0, "ventas@nexoerp.pe", "Diana Flores", "BOLETA", "B002-0045871", "20100070970", "Grifo Primax Mala", "Gasolina para el reparto en moto", "Combustible", 40, "PENDIENTE"),
+    g(1, "almacen@nexoerp.pe", "Jorge Quispe", "TICKET", null, null, "Taxi (InDrive)", "Taxi para recoger repuestos urgentes", "Movilidad y taxis", 18.5, "PENDIENTE"),
+    g(3, "ventas@nexoerp.pe", "Diana Flores", "BOLETA", "B001-0012034", "20605874411", "Pollería El Rey", "Almuerzo en visita a clientes de Cañete", "Alimentación", 32, "APROBADO"),
+    g(9, "almacen@nexoerp.pe", "Jorge Quispe", "BOLETA", "EB01-311", "20512345671", "Ferretería San José", "Candado y cinta para el almacén", "Mantenimiento", 56.9, "REEMBOLSADO", { metodo_reembolso: "Yape", fecha_reembolso: new Date(now.getTime() - 7 * 86400000 - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10) }),
+    g(12, "ventas@nexoerp.pe", "Diana Flores", "OTRO", null, null, "Colectivo", "Pasaje a Mala sin comprobante", "Movilidad y taxis", 8, "RECHAZADO", { observacion: "Sin comprobante: adjunta una foto o declaración jurada de movilidad" }),
+  ];
+
   const byDesc = <T extends { created_at?: string }>(a: T[]) => [...a].sort((x, y) => (y.created_at ?? "").localeCompare(x.created_at ?? ""));
   return {
     empresa, clientes, proveedores, productos, empleados,
     ventas: byDesc(ventas), compras: byDesc(compras), kardex: byDesc(kardex), finanzas: byDesc(finanzas),
     pagos: byDesc(pagos), planillas: byDesc(planillas), cotizaciones: byDesc(cotizaciones), perfiles,
-    almacenes, traslados, ordenes_compra: byDesc(ordenes_compra), cajas, auditoria,
+    almacenes, traslados, ordenes_compra: byDesc(ordenes_compra), cajas, auditoria, gastos,
   };
 }

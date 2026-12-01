@@ -76,7 +76,7 @@ export const CUENTAS: Record<string, string> = {
   "1011": "Caja", "1041": "Cuentas corrientes operativas", "1212": "Facturas, boletas y otros comprobantes por cobrar", "20111": "Mercaderías manufacturadas",
   "40111": "IGV - Cuenta propia", "4031": "EsSalud", "4111": "Sueldos y salarios por pagar", "4170": "Administradoras de fondos de pensiones / ONP",
   "4212": "Facturas, boletas y otros comprobantes por pagar", "6011": "Compra de mercaderías", "6111": "Variación de mercaderías",
-  "6211": "Sueldos y salarios", "6271": "Régimen de prestaciones de salud (EsSalud)", "6311": "Transporte de carga", "632": "Asesoría y consultoría",
+  "6211": "Sueldos y salarios", "6271": "Régimen de prestaciones de salud (EsSalud)", "6311": "Transporte de carga", "6312": "Correos", "6313": "Alojamiento", "6314": "Alimentación", "6315": "Otros gastos de viaje", "632": "Asesoría y consultoría",
   "634": "Mantenimiento y reparaciones", "6352": "Alquiler de edificaciones", "636": "Servicios básicos", "6371": "Publicidad",
   "6391": "Otros servicios prestados por terceros", "6563": "Combustibles", "6564": "Suministros diversos", "6911": "Costo de ventas - mercaderías",
   "6599": "Otros gastos de gestión", "70121": "Venta de mercaderías - terceros", "7599": "Otros ingresos de gestión",
@@ -84,6 +84,7 @@ export const CUENTAS: Record<string, string> = {
 const CUENTA_GASTO: Record<string, string> = {
   "Transporte y fletes": "6311", Alquiler: "6352", "Servicios básicos": "636", Mantenimiento: "634", "Servicios profesionales": "632",
   "Vigilancia y seguridad": "6391", "Gestión de residuos": "6391", Combustible: "6563", "Útiles y suministros": "6564", Marketing: "6371", "Otros servicios": "6391",
+  "Movilidad y taxis": "6315", Alimentación: "6314", Viáticos: "6313", "Peajes y estacionamiento": "6315", "Courier y envíos": "6312", "Otros gastos": "6599",
 };
 const caja = (metodo: string) => (/efectivo/i.test(metodo) ? "1011" : "1041");
 

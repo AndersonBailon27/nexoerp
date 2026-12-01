@@ -201,6 +201,28 @@ export interface Caja extends Base {
   estado: "ABIERTA" | "CERRADA";
 }
 
+/** Gasto rendido por un trabajador (boleta, ticket, recibo) que la empresa le reembolsa. */
+export interface Gasto extends Base {
+  fecha: string;
+  usuario: string; // correo de quien lo registró en el sistema
+  trabajador: string; // a quién se le devuelve el dinero
+  empleado_id: string | null;
+  tipo_doc: "BOLETA" | "FACTURA" | "TICKET" | "RECIBO" | "OTRO";
+  numero: string | null;
+  proveedor_ruc: string | null;
+  proveedor_nombre: string;
+  descripcion: string;
+  categoria: string;
+  total: number;
+  igv: number;
+  archivo: string | null;
+  estado: "PENDIENTE" | "APROBADO" | "RECHAZADO" | "REEMBOLSADO";
+  observacion: string | null;
+  revisado_por: string | null;
+  metodo_reembolso: string | null;
+  fecha_reembolso: string | null;
+}
+
 export interface Auditoria extends Base {
   fecha: string;
   usuario: string;
@@ -245,5 +267,6 @@ export interface Tables {
   traslados: Traslado;
   cajas: Caja;
   auditoria: Auditoria;
+  gastos: Gasto;
 }
 export type TableName = keyof Tables;
