@@ -17,7 +17,10 @@ Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
   try {
     const url = Deno.env.get("SUPABASE_URL")!;
-    const admin = createClient(url, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+    // Llave de servicio (formato clásico o el nuevo sb_secret_…)
+    let llave = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
+    if (!llave) { try { const ks = JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS") ?? "{}"); llave = Object.values(ks)[0] as string ?? ""; } catch { /* */ } }
+    const admin = createClient(url, llave, { auth: { persistSession: false } });
     // Quién llama: debe ser un usuario activo del ERP
     const jwt = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "");
     const { data: u } = await admin.auth.getUser(jwt);
