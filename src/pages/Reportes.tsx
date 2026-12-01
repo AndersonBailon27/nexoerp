@@ -3,7 +3,7 @@ import { Download } from "lucide-react";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Field, PageHeader, Spinner } from "../components/ui";
 import { useTable } from "../lib/hooks";
-import { exportCSV, fmtMoney, fmtNum, round2, today } from "../lib/utils";
+import { enSoles, exportCSV, fmtMoney, fmtNum, round2, today } from "../lib/utils";
 
 type Dim = "producto" | "categoria" | "cliente" | "pago" | "dia";
 const DIMS: { k: Dim; label: string }[] = [
@@ -29,9 +29,10 @@ export default function Reportes() {
     ventas.rows.filter((v) => v.estado === "EMITIDA" && v.fecha >= desde && v.fecha <= hasta).forEach((v) => {
       v.items.forEach((i) => {
         const info = cat.get(i.producto_id);
-        const costo = (info?.costo ?? 0) * i.cantidad;
+        const signo = v.tipo_comprobante === "NOTA DE CREDITO" ? -1 : 1; // las devoluciones restan
+        const costo = (info?.costo ?? 0) * i.cantidad * signo;
         const clave = dim === "producto" ? i.nombre : dim === "categoria" ? info?.categoria ?? "Sin categoría" : dim === "cliente" ? v.cliente_nombre : dim === "pago" ? v.metodo_pago : v.fecha;
-        add(clave, i.cantidad, i.importe, costo, v.id);
+        add(clave, i.cantidad * signo, enSoles(i.importe, v) * signo, costo, v.id);
       });
     });
     return [...acc.values()]

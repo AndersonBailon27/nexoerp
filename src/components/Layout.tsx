@@ -1,7 +1,7 @@
 import { ReactNode, useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import {
-  ArrowRightLeft, Banknote, Download, BarChart3, BookOpen, Boxes, ClipboardCheck, History, Landmark, Store, Building2, Calculator, ClipboardList, Cloud, FileText, HandCoins, HardDrive, LayoutDashboard, LogOut, Menu, Moon, Receipt,
+  ArrowRightLeft, BadgePercent, Banknote, CalendarCheck2, CalendarClock, Download, PiggyBank, UserRound, BarChart3, BookOpen, Boxes, ClipboardCheck, History, Landmark, Store, Building2, Calculator, ClipboardList, Cloud, FileText, HandCoins, HardDrive, LayoutDashboard, LogOut, Menu, Moon, Receipt,
   Settings, ShieldCheck, ShoppingCart, Sun, Truck, UserCog, Users, Wallet, X,
 } from "lucide-react";
 import { puede, useAuth } from "../lib/auth";
@@ -10,6 +10,7 @@ import { cn } from "../lib/utils";
 
 const nav: { group: string; items: { to: string; label: string; icon: ReactNode }[] }[] = [
   { group: "General", items: [{ to: "/", label: "Panel principal", icon: <LayoutDashboard className="h-4 w-4" /> },
+    { to: "/mi-portal", label: "Mi portal", icon: <UserRound className="h-4 w-4" /> },
     { to: "/gastos", label: "Gastos", icon: <Banknote className="h-4 w-4" /> }] },
   { group: "Comercial", items: [
     { to: "/pos", label: "Punto de venta", icon: <Store className="h-4 w-4" /> },
@@ -25,18 +26,23 @@ const nav: { group: string; items: { to: string; label: string; icon: ReactNode 
   { group: "Logística", items: [
     { to: "/productos", label: "Productos", icon: <Boxes className="h-4 w-4" /> },
     { to: "/almacenes", label: "Almacenes", icon: <ArrowRightLeft className="h-4 w-4" /> },
+    { to: "/lotes", label: "Lotes y vencimientos", icon: <CalendarClock className="h-4 w-4" /> },
     { to: "/kardex", label: "Kardex", icon: <ClipboardList className="h-4 w-4" /> },
   ] },
   { group: "Finanzas", items: [
     { to: "/finanzas", label: "Flujo de caja", icon: <Wallet className="h-4 w-4" /> },
     { to: "/cuentas", label: "Cobrar y pagar", icon: <HandCoins className="h-4 w-4" /> },
-    { to: "/detracciones", label: "Detracciones", icon: <Landmark className="h-4 w-4" /> },
+    { to: "/bancos", label: "Bancos", icon: <Landmark className="h-4 w-4" /> },
+    { to: "/detracciones", label: "Detracciones", icon: <BadgePercent className="h-4 w-4" /> },
+    { to: "/presupuestos", label: "Presupuestos", icon: <PiggyBank className="h-4 w-4" /> },
+    { to: "/activos", label: "Activos fijos", icon: <Building2 className="h-4 w-4" /> },
     { to: "/contabilidad", label: "Contabilidad", icon: <BookOpen className="h-4 w-4" /> },
     { to: "/reportes", label: "Reportes", icon: <BarChart3 className="h-4 w-4" /> },
   ] },
   { group: "Personal", items: [
     { to: "/empleados", label: "Empleados", icon: <UserCog className="h-4 w-4" /> },
     { to: "/planillas", label: "Planillas", icon: <Calculator className="h-4 w-4" /> },
+    { to: "/personal", label: "Asistencia y vacaciones", icon: <CalendarCheck2 className="h-4 w-4" /> },
   ] },
   { group: "Sistema", items: [
     { to: "/usuarios", label: "Usuarios y roles", icon: <ShieldCheck className="h-4 w-4" /> },

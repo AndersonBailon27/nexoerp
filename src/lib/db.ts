@@ -67,11 +67,33 @@ export function resetDemo() {
 
 export async function list<K extends TableName>(t: K): Promise<Tables[K][]> {
   if (supabase) {
-    const { data, error } = await supabase.from(t).select("*").order("created_at", { ascending: false });
-    if (error) throw error;
-    return data as Tables[K][];
+    // Supabase devuelve máximo 1000 filas por consulta: se piden por bloques para no perder registros
+    const todo: Tables[K][] = [];
+    for (let desde = 0; ; desde += 1000) {
+      const { data, error } = await supabase.from(t).select("*").order("created_at", { ascending: false }).order("id").range(desde, desde + 999);
+      if (error) throw error;
+      todo.push(...(data as Tables[K][]));
+      if (!data || data.length < 1000) break;
+    }
+    return todo;
   }
   return readLocal<Tables[K]>(t);
+}
+
+/** Restaura filas desde una copia de seguridad (crea las que faltan y actualiza las existentes por id). */
+export async function restaurar<K extends TableName>(t: K, rows: Tables[K][]): Promise<number> {
+  if (!rows.length) return 0;
+  if (supabase) {
+    for (let i = 0; i < rows.length; i += 500) {
+      const { error } = await supabase.from(t).upsert(rows.slice(i, i + 500) as never, { onConflict: "id" });
+      if (error) throw new Error(`${t}: ${error.message}`);
+    }
+  } else {
+    const actuales = readLocal<Tables[K]>(t);
+    const ids = new Set(rows.map((r) => r.id));
+    writeLocal(t, [...rows, ...actuales.filter((r) => !ids.has(r.id))]);
+  }
+  return rows.length;
 }
 
 export async function insert<K extends TableName>(t: K, row: Omit<Tables[K], "id" | "created_at">): Promise<Tables[K]> {

@@ -4,6 +4,7 @@ import { Ban, Eye, FileText, HandCoins, PackagePlus, Plus, Printer, ShoppingCart
 import * as db from "../lib/db";
 import { extraerGuias, leerFacturas, DatosFactura } from "../lib/ocr";
 import { guardarArchivo } from "../lib/archivos";
+import { tipoCambioSunat } from "../lib/sunat";
 import { CobroModal } from "./Cuentas";
 import { DataTable } from "../components/DataTable";
 import { ItemsEditor } from "../components/ItemsEditor";
@@ -54,6 +55,12 @@ export default function Compras() {
   const [items, setItems] = useState<Item[]>([]);
   const [condicion, setCondicion] = useState<"CONTADO" | "CREDITO">("CONTADO");
   const [dias, setDias] = useState(30);
+  const [moneda, setMoneda] = useState<"PEN" | "USD">("PEN");
+  const [tc, setTc] = useState(0);
+  const [percepcion, setPercepcion] = useState(0);
+  const pedirTc = async (f: string) => {
+    try { const r = await tipoCambioSunat(f); setTc(r.venta); } catch { /* se escribe a mano */ }
+  };
   const [saving, setSaving] = useState(false);
   // Lectura de factura
   const [progreso, setProgreso] = useState<{ msg: string; pct: number } | null>(null);
@@ -111,7 +118,7 @@ export default function Compras() {
   const detFinal = detOn ? (detManual ? detMonto : detCalc) : 0;
 
   const reset = () => {
-    setProvId(""); setFecha(today()); setDocumento(""); setItems([]); setCondicion("CONTADO"); setDias(30);
+    setProvId(""); setFecha(today()); setDocumento(""); setItems([]); setCondicion("CONTADO"); setDias(30); setMoneda("PEN"); setTc(0); setPercepcion(0);
     setLeido(null); setArchivo(""); setLineas([]); setCola([]); setActual(0); setHechas([]); setOrigenes([]); guardados.current.clear();
     setCategoria("Mercadería"); setCatManual(false); setGuias(""); setOrdenId(""); setDetOn(false); setDetCodigo("037"); setDetPct(12); setDetMonto(0); setDetManual(false); setDetCuenta("");
   };
@@ -123,7 +130,8 @@ export default function Compras() {
     setLineas(lineasDesde(d, prods));
     setItems([]);
     setProvId(""); setDocumento(d.numero ?? ""); setFecha(d.fecha ?? today());
-    setCondicion("CONTADO"); setDias(30);
+    setCondicion("CONTADO"); setDias(30); setPercepcion(0);
+    setMoneda(d.moneda); if (d.moneda === "USD") pedirTc(d.fecha ?? today()); else setTc(0);
     setDetOn(false); setDetCodigo("037"); setDetPct(12); setDetMonto(0); setDetManual(false); setDetCuenta("");
     setCatManual(false); setGuias(extraerGuias(d.texto, d.numero).join(", "));
     setNcRef(d.referencia ?? ""); setNcMotivo(d.items[0]?.descripcion ?? ""); setNcTotal(d.total ?? 0);
@@ -255,10 +263,14 @@ export default function Compras() {
       finales.push(...items);
       // 2. Guardar la cuenta de detracciones del proveedor
       if (detOn && detCuenta && detCuenta !== prov.cuenta_detraccion) await db.update("proveedores", prov.id, { cuenta_detraccion: detCuenta });
+      if (moneda === "USD" && !(tc > 0)) throw new Error("Escribe el tipo de cambio de la factura en dólares");
+      const sinLote = finales.filter((i) => productos.rows.find((p) => p.id === i.producto_id)?.maneja_lotes && !(i.lote && i.vencimiento));
+      if (sinLote.length) toast(`Ojo: ${sinLote.map((i) => i.nombre).join(", ")} no tiene lote/vencimiento; agrégalo en la tabla de productos de abajo para controlarlo.`, "error");
       // 3. Registrar la compra (sube stock y registra el pago o la deuda)
       const c = await registrarCompra({
         fecha, proveedor_id: prov.id, proveedor_nombre: prov.razon_social, documento, items: finales, condicion, vencimiento: condicion === "CREDITO" ? venc : null,
         detraccion: detOn ? detFinal : null, detraccion_pct: detOn ? detPct : null, detraccion_codigo: detOn ? detCodigo : null,
+        moneda, tipo_cambio: moneda === "USD" ? tc : null, percepcion: percepcion || null,
         categoria, archivo: await archivar(), guias: guias.split(/[,;\s]+/).map((g) => g.trim().toUpperCase()).filter(Boolean), orden_id: ordenId || null,
       });
       if (ordenId) await db.update("ordenes_compra", ordenId, { estado: "RECIBIDA", compra_numero: c.numero });
@@ -325,6 +337,9 @@ export default function Compras() {
           <select className="input" value={condicion} onChange={(e) => setCondicion(e.target.value as "CONTADO" | "CREDITO")}><option value="CONTADO">Contado</option><option value="CREDITO">Crédito</option></select>
         </Field>
         {condicion === "CREDITO" && <Field label="Plazo (días)"><input className="input" type="number" min={1} value={dias} onChange={(e) => setDias(Number(e.target.value))} /></Field>}
+        {!esNC && <Field label="Moneda"><select className="input" value={moneda} onChange={(e) => { const m = e.target.value as "PEN" | "USD"; setMoneda(m); if (m === "USD" && !tc) pedirTc(fecha); }}><option value="PEN">Soles</option><option value="USD">Dólares</option></select></Field>}
+        {moneda === "USD" && !esNC && <Field label="Tipo de cambio"><input className="input" type="number" step="0.001" value={tc || ""} onChange={(e) => setTc(Number(e.target.value))} /></Field>}
+        {!esNC && <Field label="Percepción IGV (S/)"><input className="input" type="number" step="0.01" min={0} value={percepcion || ""} placeholder="0.00" onChange={(e) => setPercepcion(Number(e.target.value))} /></Field>}
         {!esNC && <>
           <Field label={catManual ? "Categoría del gasto" : "Categoría (sugerida)"}>
             <select className="input" value={categoria} onChange={(e) => { setCategoria(e.target.value); setCatManual(true); }}>
@@ -384,7 +399,7 @@ export default function Compras() {
           <p className="text-sm font-semibold">{lineas.length ? "Otros productos (opcional)" : "Productos"}</p>
           {bajos.length > 0 && !lineas.length && <button className="text-xs font-medium text-amber-700 underline dark:text-amber-300" onClick={reponer}>Cargar reposición sugerida ({bajos.length})</button>}
         </div>
-        <ItemsEditor productos={productos.rows} items={items} setItems={setItems} precio="precio_compra" sinTotales />
+        <ItemsEditor productos={productos.rows} items={items} setItems={setItems} precio="precio_compra" sinTotales conLotes={productos.rows.some((p) => p.maneja_lotes)} moneda={moneda} />
       </div>
 
       {/* Detracción */}

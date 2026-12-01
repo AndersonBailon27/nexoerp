@@ -62,7 +62,7 @@ function TablaPlanilla({ lineas, tipo, onBoleta }: { lineas: LineaPlanilla[]; ti
   );
 }
 
-function Boleta({ l, p }: { l: LineaPlanilla; p: Planilla }) {
+export function Boleta({ l, p }: { l: LineaPlanilla; p: Pick<Planilla, "periodo" | "tipo" | "estado"> }) {
   const fila = (a: string, b: number, neg = false) => <div className="flex justify-between py-1"><span>{a}</span><span className={`tabular-nums ${neg ? "text-red-600" : ""}`}>{neg ? "−" : ""}{fmtMoney(b)}</span></div>;
   return (
     <div id="print-area" className="text-sm">

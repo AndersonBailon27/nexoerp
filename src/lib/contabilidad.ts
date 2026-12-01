@@ -1,4 +1,4 @@
-import type { Compra, MovFinanza, Pago, Planilla, Producto, Proveedor, Venta } from "./types";
+import type { Activo, Compra, MovFinanza, Pago, Planilla, Producto, Proveedor, Venta } from "./types";
 import { enSoles, round2 } from "./utils";
 
 /* ===================================================================== */
@@ -95,7 +95,7 @@ const caja = (metodo: string) => (/efectivo/i.test(metodo) ? "1011" : "1041");
 export interface Linea { cuenta: string; debe: number; haber: number }
 export interface Asiento { n: number; fecha: string; glosa: string; doc: string; lineas: Linea[] }
 
-export function libroDiario(periodo: string, d: { ventas: Venta[]; compras: Compra[]; pagos: Pago[]; planillas: Planilla[]; finanzas: MovFinanza[]; productos: Producto[] }): Asiento[] {
+export function libroDiario(periodo: string, d: { ventas: Venta[]; compras: Compra[]; pagos: Pago[]; planillas: Planilla[]; finanzas: MovFinanza[]; productos: Producto[]; activos?: Activo[] }): Asiento[] {
   const res: Omit<Asiento, "n">[] = [];
   const add = (fecha: string, glosa: string, doc: string, lineas: Linea[]) => {
     const l = lineas.filter((x) => Math.abs(x.debe) > 0.004 || Math.abs(x.haber) > 0.004).map((x) => ({ ...x, debe: round2(x.debe), haber: round2(x.haber) }));
@@ -155,6 +155,13 @@ export function libroDiario(periodo: string, d: { ventas: Venta[]; compras: Comp
     if (f.tipo === "EGRESO") add(f.fecha, f.descripcion, f.referencia ?? "", [D(CUENTA_GASTO[f.categoria] ?? (f.categoria === "Servicios" ? "636" : "6599"), f.monto), H("1041", f.monto)]);
     else add(f.fecha, f.descripcion, f.referencia ?? "", [D("1041", f.monto), H("7599", f.monto)]);
   }
+  // Depreciación del mes de los activos fijos
+  const finMes = `${periodo}-${String(new Date(Number(periodo.slice(0, 4)), Number(periodo.slice(5, 7)), 0).getDate()).padStart(2, "0")}`;
+  const dep = round2((d.activos ?? []).reduce((a, x) => a + depreciacion(x, periodo).delMes, 0));
+  if (dep > 0) add(finMes, `Depreciación del mes de activos fijos`, `DEP-${periodo}`, [D("6814", dep), H("3391", dep)]);
+  // Compra de activos registrada en el flujo de caja
+  for (const a of (d.activos ?? []).filter((x) => x.fecha_adquisicion.startsWith(periodo)))
+    add(a.fecha_adquisicion, `Adquisición de activo: ${a.nombre}`, a.codigo, [D("33", a.costo), H("1041", a.costo)]);
   return res.sort((a, b) => a.fecha.localeCompare(b.fecha)).map((a, k) => ({ ...a, n: k + 1 }));
 }
 
@@ -168,4 +175,34 @@ export function mayor(asientos: Asiento[]) {
   return [...m.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([cuenta, x]) => ({
     cuenta, nombre: CUENTAS[cuenta] ?? "", debe: round2(x.debe), haber: round2(x.haber), deudor: round2(Math.max(0, x.debe - x.haber)), acreedor: round2(Math.max(0, x.haber - x.debe)),
   }));
+}
+
+/* ===================================================================== */
+/*  Activos fijos: depreciación lineal (tasas máximas SUNAT)              */
+/* ===================================================================== */
+
+export const TIPOS_ACTIVO: { tipo: string; tasa: number }[] = [
+  { tipo: "Edificios y construcciones", tasa: 5 },
+  { tipo: "Vehículos de transporte", tasa: 20 },
+  { tipo: "Maquinaria y equipo", tasa: 10 },
+  { tipo: "Equipos de cómputo", tasa: 25 },
+  { tipo: "Muebles y enseres", tasa: 10 },
+  { tipo: "Herramientas", tasa: 10 },
+  { tipo: "Otros activos", tasa: 10 },
+];
+
+const mesesEntre = (desde: string, hasta: string) => (Number(hasta.slice(0, 4)) - Number(desde.slice(0, 4))) * 12 + Number(hasta.slice(5, 7)) - Number(desde.slice(5, 7));
+
+/** Depreciación de un activo: cuota mensual, acumulada al cierre del periodo (AAAA-MM), la del mes y el valor en libros. Empieza el mes siguiente a la compra. */
+export function depreciacion(a: Activo, periodo: string) {
+  const base = Math.max(0, a.costo - (a.valor_residual || 0));
+  const mensual = round2((base * a.tasa) / 100 / 12);
+  const acum = (p: string) => {
+    const fin = a.estado === "BAJA" && a.fecha_baja && a.fecha_baja.slice(0, 7) < p ? a.fecha_baja.slice(0, 7) : p;
+    return round2(Math.min(base, mensual * Math.max(0, mesesEntre(a.fecha_adquisicion.slice(0, 7), fin))));
+  };
+  const y = Number(periodo.slice(0, 4)), m = Number(periodo.slice(5, 7));
+  const anterior = m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, "0")}`;
+  const acumulada = acum(periodo);
+  return { mensual, acumulada, delMes: round2(acumulada - acum(anterior)), neto: round2(a.costo - acumulada), totalmente: acumulada >= base - 0.01 };
 }

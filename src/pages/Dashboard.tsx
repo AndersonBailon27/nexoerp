@@ -6,7 +6,7 @@ import { Area, AreaChart, Bar, BarChart, CartesianGrid, ResponsiveContainer, Too
 import { Badge, PageHeader, Spinner, StatCard } from "../components/ui";
 import { useTable } from "../lib/hooks";
 import { apruebaGastos, puede, useAuth } from "../lib/auth";
-import { fmtDate, fmtMoney, today } from "../lib/utils";
+import { enSoles, fmtDate, fmtMoney, today } from "../lib/utils";
 
 const MESES = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"];
 
@@ -30,6 +30,8 @@ export default function Dashboard() {
   const ordenes = useTable("ordenes_compra");
   const cajas = useTable("cajas");
   const gastos = useTable("gastos");
+  const lotes = useTable("lotes");
+  const vacaciones = useTable("vacaciones");
 
   if (ventas.loading || productos.loading || finanzas.loading || compras.loading) return <Spinner />;
 
@@ -38,8 +40,8 @@ export default function Dashboard() {
   const mes = mesKey(now);
   const mesAnt = mesKey(new Date(now.getFullYear(), now.getMonth() - 1, 1));
   const emitidas = ventas.rows.filter((v) => v.estado === "EMITIDA");
-  const sumMes = (k: string) => emitidas.filter((v) => v.fecha.startsWith(k)).reduce((a, v) => a + v.total, 0);
-  const comprasMes = compras.rows.filter((c) => c.estado === "REGISTRADA" && c.fecha.startsWith(mes)).reduce((a, c) => a + c.total, 0);
+  const sumMes = (k: string) => emitidas.filter((v) => v.fecha.startsWith(k)).reduce((a, v) => a + enSoles(v.total, v), 0);
+  const comprasMes = compras.rows.filter((c) => c.estado === "REGISTRADA" && c.fecha.startsWith(mes)).reduce((a, c) => a + enSoles(c.total, c), 0);
   const ing = finanzas.rows.filter((f) => f.tipo === "INGRESO" && f.fecha.startsWith(mes)).reduce((a, f) => a + f.monto, 0);
   const egr = finanzas.rows.filter((f) => f.tipo === "EGRESO" && f.fecha.startsWith(mes)).reduce((a, f) => a + f.monto, 0);
   const porCobrar = ventas.rows.reduce((a, v) => a + saldoDe(v), 0);
@@ -52,7 +54,7 @@ export default function Dashboard() {
     return {
       mes: MESES[d.getMonth()],
       Ventas: Math.round(sumMes(k)),
-      Compras: Math.round(compras.rows.filter((c) => c.estado === "REGISTRADA" && c.fecha.startsWith(k)).reduce((a, c) => a + c.total, 0)),
+      Compras: Math.round(compras.rows.filter((c) => c.estado === "REGISTRADA" && c.fecha.startsWith(k)).reduce((a, c) => a + enSoles(c.total, c), 0)),
     };
   });
 
@@ -72,6 +74,11 @@ export default function Dashboard() {
   const pedAprobar = ordenes.rows.filter((o) => o.estado === "PENDIENTE");
   const pedAtrasado = ordenes.rows.filter((o) => o.estado === "APROBADA" && o.fecha_entrega && o.fecha_entrega < hoy);
   const gastosPend = gastos.rows.filter((g) => g.estado === "PENDIENTE" || g.estado === "APROBADO");
+  const enDias = (f: string) => Math.round((new Date(f + "T12:00:00").getTime() - new Date(today() + "T12:00:00").getTime()) / 86400000);
+  const lotesVencidos = lotes.rows.filter((l) => l.cantidad > 0 && enDias(l.vencimiento) < 0);
+  const lotesPorVencer = lotes.rows.filter((l) => l.cantidad > 0 && enDias(l.vencimiento) >= 0 && enDias(l.vencimiento) <= 30);
+  const vacPend = vacaciones.rows.filter((v) => v.estado === "PENDIENTE");
+  const sunatPend = ventas.rows.filter((v) => v.estado === "EMITIDA" && v.tipo_comprobante !== "NOTA DE VENTA" && (v.sunat_estado === "RECHAZADO" || v.sunat_estado === "ERROR"));
   const cajaVieja = cajas.rows.filter((c) => c.estado === "ABIERTA" && c.apertura.slice(0, 10) < hoy);
   const suma = (a: { total: number }[], f: (x: never) => number = saldoDe as never) => a.reduce((s, x) => s + f(x as never), 0);
   const alertas: { ruta: string; tono: "red" | "amber" | "blue"; texto: ReactNode }[] = [
@@ -84,11 +91,15 @@ export default function Dashboard() {
     pedAprobar.length && { ruta: "/ordenes", tono: "blue" as const, texto: <><b>{pedAprobar.length}</b> pedido(s) a proveedores esperan aprobación</> },
     pedAtrasado.length && { ruta: "/ordenes", tono: "red" as const, texto: <><b>{pedAtrasado.length}</b> pedido(s) aprobados con la entrega atrasada</> },
     apruebaGastos(user?.rol) && gastosPend.length && { ruta: "/gastos", tono: "amber" as const, texto: <><b>{gastosPend.length}</b> gasto(s) de trabajadores por aprobar o devolver ({fmtMoney(gastosPend.reduce((a, g) => a + g.total, 0))})</> },
+    lotesVencidos.length && { ruta: "/lotes", tono: "red" as const, texto: <><b>{lotesVencidos.length}</b> lote(s) vencidos todavía en stock: retíralos para no venderlos</> },
+    lotesPorVencer.length && { ruta: "/lotes", tono: "amber" as const, texto: <><b>{lotesPorVencer.length}</b> lote(s) vencen en los próximos 30 días</> },
+    vacPend.length && { ruta: "/personal", tono: "blue" as const, texto: <><b>{vacPend.length}</b> solicitud(es) de vacaciones por aprobar</> },
+    sunatPend.length && { ruta: "/ventas", tono: "red" as const, texto: <><b>{sunatPend.length}</b> comprobante(s) con error o rechazados por SUNAT</> },
     cajaVieja.length && { ruta: "/pos", tono: "amber" as const, texto: <><b>{cajaVieja.length}</b> caja(s) quedaron abiertas desde un día anterior</> },
   ].filter((a): a is { ruta: string; tono: "red" | "amber" | "blue"; texto: JSX.Element } => !!a && puede(user?.rol, a.ruta));
 
   const porCliente = new Map<string, number>();
-  emitidas.filter((v) => v.fecha >= en(-90) && v.cliente_nombre !== "Clientes varios").forEach((v) => porCliente.set(v.cliente_nombre, (porCliente.get(v.cliente_nombre) ?? 0) + v.total));
+  emitidas.filter((v) => v.fecha >= en(-90) && v.cliente_nombre !== "Clientes varios").forEach((v) => porCliente.set(v.cliente_nombre, (porCliente.get(v.cliente_nombre) ?? 0) + enSoles(v.total, v)));
   const topClientes = [...porCliente.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5);
   const maxCli = topClientes[0]?.[1] ?? 1;
 

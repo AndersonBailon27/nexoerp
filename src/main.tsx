@@ -25,6 +25,12 @@ const Pos = lazy(() => import("./pages/Pos"));
 const Almacenes = lazy(() => import("./pages/Almacenes"));
 const Auditoria = lazy(() => import("./pages/Auditoria"));
 const Gastos = lazy(() => import("./pages/Gastos"));
+const Bancos = lazy(() => import("./pages/Bancos"));
+const Presupuestos = lazy(() => import("./pages/Presupuestos"));
+const Activos = lazy(() => import("./pages/Activos"));
+const Lotes = lazy(() => import("./pages/Lotes"));
+const Personal = lazy(() => import("./pages/Personal"));
+const MiPortal = lazy(() => import("./pages/MiPortal"));
 
 try { if (localStorage.getItem("nexoerp:dark") === "1") document.documentElement.classList.add("dark"); } catch { /* */ }
 
@@ -60,6 +66,12 @@ function App() {
         <Route path="almacenes" element={<Almacenes />} />
         <Route path="auditoria" element={<Auditoria />} />
         <Route path="gastos" element={<Gastos />} />
+        <Route path="bancos" element={<Bancos />} />
+        <Route path="presupuestos" element={<Presupuestos />} />
+        <Route path="activos" element={<Activos />} />
+        <Route path="lotes" element={<Lotes />} />
+        <Route path="personal" element={<Personal />} />
+        <Route path="mi-portal" element={<MiPortal />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>

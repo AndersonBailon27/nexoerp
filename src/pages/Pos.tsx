@@ -1,11 +1,14 @@
 import { useEffect, useMemo, useState } from "react";
-import { Banknote, Lock, Minus, Plus, Printer, Search, ShoppingBag, Trash2, Unlock, Wallet } from "lucide-react";
+import { Banknote, CloudOff, Lock, Minus, Plus, Printer, RefreshCw, ScanLine, Search, ShoppingBag, Trash2, Unlock, Wallet } from "lucide-react";
+import { Escaner } from "../components/Escaner";
+import { buscarPorCodigo } from "../components/ItemsEditor";
+import { encolar, esSinConexion, guardarCache, leerCache, pendientes, sincronizar } from "../lib/offline";
 import { Badge, Field, Modal, PageHeader, StatCard, useUI } from "../components/ui";
 import * as db from "../lib/db";
 import { useAuth } from "../lib/auth";
 import { useTable } from "../lib/hooks";
-import { abrirCaja, cerrarCaja, registrarVenta, stockPorAlmacen, sumarACaja } from "../lib/ops";
-import type { Caja, Item, Venta } from "../lib/types";
+import { abrirCaja, cerrarCaja, precioPara, registrarVenta, stockPorAlmacen, sumarACaja } from "../lib/ops";
+import type { Almacen, Caja, Cliente, Empresa, Item, Producto, Venta } from "../lib/types";
 import { cn, fmtDate, fmtMoney, round2, today } from "../lib/utils";
 
 const METODOS = ["Efectivo", "Yape", "Plin", "Tarjeta", "Transferencia"];
@@ -14,12 +17,42 @@ const METODOS = ["Efectivo", "Yape", "Plin", "Tarjeta", "Transferencia"];
 export default function Pos() {
   const { user } = useAuth();
   const yo = user?.email ?? "sistema";
-  const productos = useTable("productos");
-  const clientes = useTable("clientes");
-  const cajas = useTable("cajas");
-  const almacenes = useTable("almacenes");
-  const empresa = useTable("empresa");
+  const tProductos = useTable("productos");
+  const tClientes = useTable("clientes");
+  const tCajas = useTable("cajas");
+  const tAlmacenes = useTable("almacenes");
+  const tEmpresa = useTable("empresa");
   const { toast } = useUI();
+
+  // Sin internet se trabaja con la última copia local; las ventas quedan en cola y se suben solas al volver la señal
+  const [enLinea, setEnLinea] = useState(navigator.onLine);
+  const [cola, setCola] = useState(pendientes().length);
+  const [stockLocal, setStockLocal] = useState<Record<string, number>>({});
+  const cache = useMemo(() => leerCache(), []); // eslint-disable-line react-hooks/exhaustive-deps
+  const usar = <T,>(t: { rows: T[]; loading: boolean }, k: string, reload: () => void) => ({ rows: t.rows.length || t.loading ? t.rows : ((cache[k] as T[]) ?? []), reload });
+  const productosBase = usar<Producto>(tProductos, "productos", tProductos.reload);
+  const productos = { ...productosBase, rows: productosBase.rows.map((p) => (stockLocal[p.id] ? { ...p, stock: round2(p.stock - stockLocal[p.id]) } : p)) };
+  const clientes = usar<Cliente>(tClientes, "clientes", tClientes.reload);
+  const cajas = usar<Caja>(tCajas, "cajas", tCajas.reload);
+  const almacenes = usar<Almacen>(tAlmacenes, "almacenes", tAlmacenes.reload);
+  const empresa = usar<Empresa>(tEmpresa, "empresa", tEmpresa.reload);
+  useEffect(() => {
+    if (tProductos.rows.length && tCajas.rows.length) guardarCache({ productos: tProductos.rows, clientes: tClientes.rows, cajas: tCajas.rows, almacenes: tAlmacenes.rows, empresa: tEmpresa.rows });
+  }, [tProductos.rows, tClientes.rows, tCajas.rows, tAlmacenes.rows, tEmpresa.rows]);
+  const subir = async () => {
+    const r = await sincronizar();
+    setCola(pendientes().length);
+    if (r.subidas) { toast(`${r.subidas} venta(s) sin conexión subidas al sistema`); setStockLocal({}); tProductos.reload(); tCajas.reload(); }
+    if (r.errores.length) toast(`No se pudieron subir ${r.errores.length} venta(s): ${r.errores[0]}`, "error");
+  };
+  useEffect(() => {
+    const on = () => { setEnLinea(true); subir(); };
+    const off = () => setEnLinea(false);
+    window.addEventListener("online", on); window.addEventListener("offline", off);
+    if (navigator.onLine && pendientes().length) subir();
+    return () => { window.removeEventListener("online", on); window.removeEventListener("offline", off); };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const [escanear, setEscanear] = useState(false);
 
   const [q, setQ] = useState("");
   const [cat, setCat] = useState("Todas");
@@ -45,7 +78,7 @@ export default function Pos() {
     return almacen && almacenes.rows.length > 1 ? stockPorAlmacen(p, almacenes.rows)[almacen.id] ?? 0 : p.stock;
   };
   const categorias = useMemo(() => ["Todas", ...new Set(productos.rows.map((p) => p.categoria))], [productos.rows]);
-  const lista = productos.rows.filter((p) => (cat === "Todas" || p.categoria === cat) && (!q || `${p.nombre} ${p.codigo}`.toLowerCase().includes(q.toLowerCase())));
+  const lista = productos.rows.filter((p) => (cat === "Todas" || p.categoria === cat) && (!q || `${p.nombre} ${p.codigo} ${p.codigo_barras ?? ""}`.toLowerCase().includes(q.toLowerCase())));
   const total = round2(carrito.reduce((a, i) => a + i.importe, 0));
   const vuelto = metodo === "Efectivo" && recibido !== "" ? round2(Number(recibido) - total) : 0;
   const cliente = clientes.rows.find((c) => c.id === clienteId);
@@ -58,7 +91,8 @@ export default function Pos() {
       const cant = (ya?.cantidad ?? 0) + delta;
       if (cant > disponible(pid)) { toast(`Solo hay ${disponible(pid)} de "${p.nombre}" en ${almacen?.nombre ?? "almacén"}`, "error"); return c; }
       if (cant <= 0) return c.filter((i) => i.producto_id !== pid);
-      const it = { producto_id: p.id, codigo: p.codigo, nombre: p.nombre, cantidad: cant, precio: p.precio_venta, importe: round2(cant * p.precio_venta) };
+      const precio = precioPara(p, cant, cliente?.lista_precio);
+      const it = { producto_id: p.id, codigo: p.codigo, nombre: p.nombre, cantidad: cant, precio, importe: round2(cant * precio) };
       return ya ? c.map((i) => (i.producto_id === pid ? it : i)) : [...c, it];
     });
   };
@@ -74,11 +108,23 @@ export default function Pos() {
     if (tipo === "FACTURA" && cliente?.tipo_doc !== "RUC") return toast("Para factura elige un cliente con RUC", "error");
     if (metodo === "Efectivo" && recibido !== "" && Number(recibido) < total) return toast("El monto recibido es menor al total", "error");
     setBusy(true);
+    const datos = {
+      fecha: today(), tipo_comprobante: tipo, cliente_id: cliente?.id ?? null, cliente_nombre: cliente?.razon_social ?? "Clientes varios", cliente_doc: cliente?.num_doc ?? "-",
+      metodo_pago: metodo, items: carrito, condicion: "CONTADO" as const, vencimiento: null,
+    };
+    const rec = metodo === "Efectivo" && recibido !== "" ? Number(recibido) : total;
+    const sinSenal = () => {
+      const p = encolar({ cajaId: caja.id, almacenId: almacen?.id ?? null, principal: !!almacen?.principal, efectivo: metodo === "Efectivo", datos });
+      setCola(pendientes().length);
+      setStockLocal((s) => { const n = { ...s }; for (const it of carrito) n[it.producto_id] = (n[it.producto_id] ?? 0) + it.cantidad; return n; });
+      const t = { subtotal: round2(total / 1.18), igv: round2(total - total / 1.18), total };
+      setTicket({ v: { ...datos, ...t, id: p.idLocal, numero: "PENDIENTE", estado: "EMITIDA", created_at: p.creada } as Venta, recibido: rec, vuelto: round2(rec - total) });
+      setCarrito([]); setRecibido(""); setClienteId(""); setTipo("BOLETA");
+      toast("Sin internet: la venta se guardó en este equipo y se subirá sola al volver la conexión");
+    };
+    if (!navigator.onLine) { sinSenal(); setBusy(false); return; }
     try {
-      const v = await registrarVenta({
-        fecha: today(), tipo_comprobante: tipo, cliente_id: cliente?.id ?? null, cliente_nombre: cliente?.razon_social ?? "Clientes varios", cliente_doc: cliente?.num_doc ?? "-",
-        metodo_pago: metodo, items: carrito, condicion: "CONTADO", vencimiento: null,
-      });
+      const v = await registrarVenta(datos);
       // Si se vende desde un almacén secundario (tienda), se descuenta de su stock
       if (almacen && !almacen.principal) {
         const prods = await db.list("productos");
@@ -88,16 +134,16 @@ export default function Pos() {
         }
       }
       await sumarACaja(caja, v.total, metodo === "Efectivo");
-      const rec = metodo === "Efectivo" && recibido !== "" ? Number(recibido) : v.total;
       setTicket({ v, recibido: rec, vuelto: round2(rec - v.total) });
       setCarrito([]); setRecibido(""); setClienteId(""); setTipo("BOLETA");
       productos.reload(); cajas.reload();
-    } catch (e) { toast(e instanceof Error ? e.message : "Error", "error"); }
+    } catch (e) { if (esSinConexion(e)) sinSenal(); else toast(e instanceof Error ? e.message : "Error", "error"); }
     finally { setBusy(false); }
   };
 
   const cerrar = async () => {
     if (!caja) return;
+    if (pendientes().length) return toast("Antes de cerrar la caja, conéctate a internet para subir las ventas pendientes", "error");
     const r = await cerrarCaja(caja, contado);
     toast(r.diferencia === 0 ? "Caja cerrada: cuadra exacto" : `Caja cerrada con ${r.diferencia > 0 ? "sobrante" : "faltante"} de ${fmtMoney(Math.abs(r.diferencia))}`, r.diferencia === 0 ? "ok" : "error");
     setCerrando(false); cajas.reload();
@@ -138,6 +184,13 @@ export default function Pos() {
           {almacenes.rows.length > 1 && <select className="input w-auto" value={almacenId} onChange={(e) => { setAlmacenId(e.target.value); setCarrito([]); }}>{almacenes.rows.map((a) => <option key={a.id} value={a.id}>{a.nombre}</option>)}</select>}
           <button className="btn-outline" onClick={() => { setContado(round2(caja.monto_inicial + caja.ventas)); setCerrando(true); }}><Lock className="h-4 w-4" /> Cerrar caja</button>
         </div>} />
+      {(!enLinea || cola > 0) && (
+        <div className={cn("mb-4 flex flex-wrap items-center gap-3 rounded-lg px-4 py-3 text-sm", enLinea ? "bg-blue-50 text-blue-900 dark:bg-blue-500/10 dark:text-blue-100" : "bg-amber-50 text-amber-900 dark:bg-amber-500/10 dark:text-amber-100")}>
+          <CloudOff className="h-4 w-4" />
+          <span className="flex-1">{enLinea ? `${cola} venta(s) hechas sin internet esperan subir al sistema.` : `Sin internet: puedes seguir vendiendo. ${cola ? `${cola} venta(s) se subirán solas` : "Las ventas se subirán solas"} cuando vuelva la conexión.`}</span>
+          {enLinea && cola > 0 && <button className="btn-outline py-1 text-xs" onClick={subir}><RefreshCw className="h-3.5 w-3.5" /> Subir ahora</button>}
+        </div>
+      )}
       <div className="mb-4 grid gap-4 sm:grid-cols-3">
         <StatCard label="Efectivo en caja" value={fmtMoney(caja.monto_inicial + caja.ventas)} icon={<Banknote className="h-4 w-4" />} hint={`Inicial ${fmtMoney(caja.monto_inicial)}`} />
         <StatCard label="Ventas en efectivo" value={fmtMoney(caja.ventas)} icon={<Wallet className="h-4 w-4" />} tone="green" />
@@ -147,7 +200,8 @@ export default function Pos() {
         <div className="card p-4">
           <div className="mb-3 flex flex-wrap gap-2">
             <div className="relative min-w-[200px] flex-1"><Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" /><input autoFocus className="input pl-9" placeholder="Buscar producto o código..." value={q} onChange={(e) => setQ(e.target.value)}
-              onKeyDown={(e) => { if (e.key === "Enter" && lista.length === 1) { agregar(lista[0].id); setQ(""); } }} /></div>
+              onKeyDown={(e) => { if (e.key !== "Enter") return; const p = buscarPorCodigo(productos.rows, q) ?? (lista.length === 1 ? lista[0] : undefined); if (p) { agregar(p.id); setQ(""); } }} /></div>
+            <button className="btn-outline" onClick={() => setEscanear(true)} title="Escanear con la cámara"><ScanLine className="h-4 w-4" /> Escanear</button>
           </div>
           <div className="mb-3 flex flex-wrap gap-1.5">{categorias.map((c) => <button key={c} onClick={() => setCat(c)} className={cn("rounded-full px-3 py-1 text-xs", cat === c ? "bg-brand-600 text-white" : "bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300")}>{c}</button>)}</div>
           <div className="grid max-h-[60vh] grid-cols-2 gap-2 overflow-y-auto sm:grid-cols-3 xl:grid-cols-4">
@@ -210,7 +264,7 @@ export default function Pos() {
             <p className="text-center text-sm font-bold">{emp?.razon_social}</p>
             <p className="text-center">RUC {emp?.ruc}</p>
             <p className="text-center">{emp?.direccion}</p>
-            <p className="my-2 border-y border-dashed border-slate-400 py-1 text-center font-bold">{ticket.v.tipo_comprobante} {ticket.v.numero}</p>
+            <p className="my-2 border-y border-dashed border-slate-400 py-1 text-center font-bold">{ticket.v.tipo_comprobante} {ticket.v.numero === "PENDIENTE" ? "(número al sincronizar)" : ticket.v.numero}</p>
             <p>Fecha: {new Date().toLocaleString("es-PE")}</p>
             <p>Cliente: {ticket.v.cliente_nombre}{ticket.v.cliente_doc !== "-" ? ` (${ticket.v.cliente_doc})` : ""}</p>
             <div className="my-2 border-t border-dashed border-slate-400 pt-1">
@@ -227,6 +281,8 @@ export default function Pos() {
           </div>
         )}
       </Modal>
+
+      <Escaner open={escanear} onClose={() => setEscanear(false)} continuo onCodigo={(c) => { const p = buscarPorCodigo(productos.rows, c); if (p) agregar(p.id); else toast(`Código ${c} no registrado`, "error"); }} />
 
       <Modal open={cerrando} onClose={() => setCerrando(false)} title="Cerrar caja"
         footer={<><button className="btn-outline" onClick={() => setCerrando(false)}>Cancelar</button><button className="btn-primary" onClick={cerrar}>Cerrar caja</button></>}>
