@@ -9,7 +9,8 @@ import type { TableName, Tables } from "../lib/types";
 export interface FormField {
   key: string;
   label: string;
-  type?: "text" | "number" | "email" | "date" | "select";
+  type?: "text" | "number" | "email" | "date" | "select" | "boolean";
+  hint?: string;
   options?: string[];
   required?: boolean;
   span?: 1 | 2;
@@ -27,9 +28,11 @@ interface Props<K extends TableName> {
   validate?: (data: Record<string, unknown>, rows: Tables[K][], editingId?: string) => string | null;
   extraActions?: (row: Tables[K], reload: () => void) => ReactNode;
   headerExtra?: (rows: Tables[K][]) => ReactNode;
+  /** Contenido extra al inicio del formulario (p. ej. buscar RUC en SUNAT y autocompletar). */
+  formExtra?: (form: Record<string, unknown>, setForm: (f: Record<string, unknown>) => void) => ReactNode;
 }
 
-export function CrudPage<K extends TableName>({ table, title, subtitle, singular, columns, fields, defaults, validate, extraActions, headerExtra }: Props<K>) {
+export function CrudPage<K extends TableName>({ table, title, subtitle, singular, columns, fields, defaults, validate, extraActions, headerExtra, formExtra }: Props<K>) {
   const { rows, loading, reload } = useTable(table);
   const { toast, confirm } = useUI();
   const [editing, setEditing] = useState<Tables[K] | null>(null);
@@ -43,7 +46,7 @@ export function CrudPage<K extends TableName>({ table, title, subtitle, singular
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     const data: Record<string, unknown> = {};
-    for (const f of fields) data[f.key] = f.type === "number" ? Number(form[f.key]) || 0 : String(form[f.key] ?? "").trim();
+    for (const f of fields) data[f.key] = f.type === "number" ? Number(form[f.key]) || 0 : f.type === "boolean" ? form[f.key] === true || form[f.key] === "true" : f.type === "date" && !form[f.key] ? null : String(form[f.key] ?? "").trim();
     const err = validate?.(data, rows, editing?.id);
     if (err) return toast(err, "error");
     setSaving(true);
@@ -79,9 +82,14 @@ export function CrudPage<K extends TableName>({ table, title, subtitle, singular
       <Modal open={open} onClose={() => setOpen(false)} title={editing ? `Editar ${singular.toLowerCase()}` : `Nuevo ${singular.toLowerCase()}`} size="lg"
         footer={<><button type="button" className="btn-outline" onClick={() => setOpen(false)}>Cancelar</button><button form="crud-form" className="btn-primary" disabled={saving}>{saving ? "Guardando..." : "Guardar"}</button></>}>
         <form id="crud-form" onSubmit={submit} className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          {formExtra && <div className="sm:col-span-2">{formExtra(form, setForm)}</div>}
           {fields.map((f) => (
             <Field key={f.key} label={f.label + (f.required ? " *" : "")} className={f.span === 2 ? "sm:col-span-2" : ""}>
-              {f.type === "select" ? (
+              {f.type === "boolean" ? (
+                <select className="input" value={form[f.key] === true || form[f.key] === "true" ? "true" : "false"} onChange={(e) => setForm({ ...form, [f.key]: e.target.value === "true" })}>
+                  <option value="false">No</option><option value="true">Sí</option>
+                </select>
+              ) : f.type === "select" ? (
                 <select className="input" value={String(form[f.key] ?? "")} onChange={(e) => setForm({ ...form, [f.key]: e.target.value })} required={f.required}>
                   {f.options!.map((o) => <option key={o}>{o}</option>)}
                 </select>
@@ -89,6 +97,7 @@ export function CrudPage<K extends TableName>({ table, title, subtitle, singular
                 <input className="input" type={f.type ?? "text"} step={f.step ?? (f.type === "number" ? "0.01" : undefined)} required={f.required}
                   value={String(form[f.key] ?? "")} onChange={(e) => setForm({ ...form, [f.key]: e.target.value })} />
               )}
+              {f.hint && <span className="mt-1 block text-xs font-normal text-slate-400">{f.hint}</span>}
             </Field>
           ))}
         </form>

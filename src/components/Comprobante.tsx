@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
 import * as db from "../lib/db";
 import type { Compra, Cotizacion, Empresa, Venta } from "../lib/types";
-import { fmtDate, fmtMoney } from "../lib/utils";
+import { fmtDate, fmtMoney as fm } from "../lib/utils";
+import { textoQR } from "../lib/sunat";
+import QRCode from "qrcode";
 
 /** Vista imprimible de una venta (comprobante) o compra (orden). */
 export function Comprobante({ doc, kind }: { doc: Venta | Compra | Cotizacion; kind: "venta" | "compra" | "cotizacion" }) {
@@ -10,7 +12,15 @@ export function Comprobante({ doc, kind }: { doc: Venta | Compra | Cotizacion; k
   const v = kind === "venta" ? (doc as Venta) : null;
   const c = kind === "compra" ? (doc as Compra) : null;
   const q = kind === "cotizacion" ? (doc as Cotizacion) : null;
-  const titulo = v ? (v.tipo_comprobante === "NOTA DE VENTA" ? "NOTA DE VENTA" : `${v.tipo_comprobante} DE VENTA`) : q ? "COTIZACIÓN" : "ORDEN DE COMPRA";
+  const titulo = v ? (v.tipo_comprobante === "NOTA DE VENTA" ? "NOTA DE VENTA" : v.tipo_comprobante === "NOTA DE CREDITO" ? "NOTA DE CRÉDITO ELECTRÓNICA" : `${v.tipo_comprobante} DE VENTA ELECTRÓNICA`) : q ? "COTIZACIÓN" : "ORDEN DE COMPRA";
+  const moneda = (doc as Venta).moneda ?? "PEN";
+  const fmtMoney = (n: number) => fm(Math.abs(n), moneda);
+  const fiscal = v && v.tipo_comprobante !== "NOTA DE VENTA";
+  const [qr, setQr] = useState<string | null>(null);
+  useEffect(() => {
+    if (!fiscal || !emp?.ruc || !v) return;
+    QRCode.toDataURL(textoQR(emp.ruc, v), { margin: 0, width: 160 }).then(setQr).catch(() => setQr(null));
+  }, [fiscal, emp?.ruc, v]);
   const cond = (v ?? c)?.condicion === "CREDITO" ? `Crédito · vence ${fmtDate((v ?? c)!.vencimiento ?? "")}` : null;
 
   return (
@@ -33,6 +43,9 @@ export function Comprobante({ doc, kind }: { doc: Venta | Compra | Cotizacion; k
         {(v || q) && <p><span className="text-slate-500">Documento:</span> {(v ?? q)!.cliente_doc}</p>}
         {v && <p><span className="text-slate-500">Pago:</span> {v.metodo_pago}</p>}
         {cond && <p><span className="text-slate-500">Condición:</span> {cond}</p>}
+        {moneda === "USD" && <p><span className="text-slate-500">Moneda:</span> Dólares (T.C. {(doc as Venta).tipo_cambio})</p>}
+        {v?.referencia && <p><span className="text-slate-500">Documento que modifica:</span> <b>{v.referencia}</b></p>}
+        {v?.motivo && <p className="sm:col-span-2"><span className="text-slate-500">Motivo:</span> {v.motivo}</p>}
         {q && <p><span className="text-slate-500">Válida hasta:</span> {fmtDate(q.validez)}</p>}
         {c && <p><span className="text-slate-500">Doc. proveedor:</span> {c.documento || "-"}</p>}
         {(doc.estado as string) === "ANULADA" && <p className="font-bold text-red-600">DOCUMENTO ANULADO</p>}
@@ -43,7 +56,7 @@ export function Comprobante({ doc, kind }: { doc: Venta | Compra | Cotizacion; k
         <tbody>
           {doc.items.map((i, k) => (
             <tr key={i.producto_id || k} className="border-b border-slate-100 dark:border-slate-800">
-              <td className="py-2">{i.cantidad}</td><td className="py-2">{i.nombre}{!i.producto_id && <span className="ml-1 text-xs text-slate-400">(gasto)</span>}</td>
+              <td className="py-2">{i.cantidad}</td><td className="py-2">{i.nombre}{!i.producto_id && <span className="ml-1 text-xs text-slate-400">(gasto)</span>}{i.descuento ? <span className="ml-1 text-xs text-emerald-600">(dscto {i.descuento} %)</span> : null}{i.lote ? <span className="block text-xs text-slate-400">Lote {i.lote}{i.vencimiento ? ` · vence ${fmtDate(i.vencimiento)}` : ""}</span> : null}</td>
               <td className="py-2 text-right tabular-nums">{fmtMoney(i.precio)}</td><td className="py-2 text-right tabular-nums">{fmtMoney(i.importe)}</td>
             </tr>
           ))}
@@ -59,8 +72,14 @@ export function Comprobante({ doc, kind }: { doc: Venta | Compra | Cotizacion; k
         </> : null}
       </div>
       {q?.observaciones && <p className="mt-4 rounded-lg bg-slate-50 p-3 text-xs text-slate-600 dark:bg-slate-800/50 dark:text-slate-300"><b>Condiciones:</b> {q.observaciones}</p>}
-      {v && v.tipo_comprobante !== "NOTA DE VENTA" && (
-        <p className="mt-6 text-center text-xs text-slate-400">Representación interna. Para validez tributaria, el comprobante debe emitirse electrónicamente ante SUNAT.</p>
+      {fiscal && (
+        <div className="mt-6 flex items-center gap-4 border-t border-slate-200 pt-4 dark:border-slate-800">
+          {qr && <img src={qr} alt="Código QR SUNAT" className="h-24 w-24 bg-white p-1" />}
+          <div className="text-xs text-slate-500">
+            {v!.sunat_estado === "ACEPTADO" ? <>Representación impresa del comprobante electrónico, aceptado por SUNAT.{v!.sunat_hash && <> Resumen: {v!.sunat_hash}</>}<br />Consulta su validez en www.sunat.gob.pe</>
+              : <>Comprobante aún no enviado a SUNAT ({v!.sunat_estado?.toLowerCase() ?? "no enviado"}). Hasta que SUNAT lo acepte, es solo de uso interno.</>}
+          </div>
+        </div>
       )}
     </div>
   );

@@ -1,7 +1,17 @@
 export const IGV = 0.18;
 
 const money = new Intl.NumberFormat("es-PE", { style: "currency", currency: "PEN", minimumFractionDigits: 2 });
-export const fmtMoney = (n: number) => money.format(Number(n) || 0);
+const dolares = new Intl.NumberFormat("es-PE", { style: "currency", currency: "USD", minimumFractionDigits: 2 });
+export const fmtMoney = (n: number, moneda: "PEN" | "USD" = "PEN") => (moneda === "USD" ? dolares : money).format(Number(n) || 0);
+/** Importe de un documento convertido a soles (los documentos en dólares guardan su tipo de cambio). */
+export const enSoles = (n: number, d?: { moneda?: string | null; tipo_cambio?: number | null } | null) =>
+  d?.moneda === "USD" ? Math.round(n * (d.tipo_cambio || 1) * 100) / 100 : n;
+/** Enlace para abrir WhatsApp con un mensaje listo (números peruanos de 9 dígitos llevan el 51 delante). */
+export function waLink(telefono: string | null | undefined, texto: string) {
+  let t = (telefono ?? "").replace(/\D/g, "");
+  if (t.length === 9) t = "51" + t;
+  return `https://wa.me/${t}?text=${encodeURIComponent(texto)}`;
+}
 export const fmtNum = (n: number) => new Intl.NumberFormat("es-PE").format(Number(n) || 0);
 export const fmtDate = (d: string) =>
   d ? new Date(d.length === 10 ? d + "T12:00:00" : d).toLocaleDateString("es-PE", { day: "2-digit", month: "short", year: "numeric" }) : "";

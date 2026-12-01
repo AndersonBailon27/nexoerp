@@ -19,7 +19,7 @@ const SIN_AUDITAR = new Set<string>(["auditoria", "kardex", "finanzas", "pagos"]
 const NOMBRE_TABLA: Record<string, string> = {
   ventas: "Venta", compras: "Compra", clientes: "Cliente", proveedores: "Proveedor", productos: "Producto", empleados: "Empleado",
   cotizaciones: "Cotización", planillas: "Planilla", perfiles: "Usuario", empresa: "Empresa", ordenes_compra: "Orden de compra",
-  almacenes: "Almacén", traslados: "Traslado", cajas: "Caja", gastos: "Gasto por reembolsar",
+  almacenes: "Almacén", traslados: "Traslado", cajas: "Caja", gastos: "Gasto por reembolsar", config_privada: "Configuración de integraciones", cuentas_bancarias: "Cuenta bancaria", movimientos_banco: "Movimiento bancario", presupuestos: "Presupuesto", activos: "Activo fijo", lotes: "Lote", asistencias: "Asistencia", vacaciones: "Vacaciones",
 };
 function describir(r: Record<string, unknown> | undefined) {
   if (!r) return "";
@@ -107,7 +107,7 @@ export async function update<K extends TableName>(t: K, id: string, patch: Parti
     if (error) throw error;
   } else writeLocal(t, readLocal<Tables[K]>(t).map((r) => (r.id === id ? { ...r, ...patch } : r)));
   const campos = Object.keys(patch).filter((k) => k !== "stock" && k !== "stock_almacenes");
-  if (campos.length) await auditar("EDITAR", t, id, `${nombre || id}: ${campos.map((k) => `${k} = ${JSON.stringify((patch as Record<string, unknown>)[k])?.slice(0, 40)}`).join(", ")}`);
+  if (campos.length) await auditar("EDITAR", t, id, `${nombre || id}: ${campos.map((k) => `${k} = ${/token|clave|password/i.test(k) ? "(oculto)" : JSON.stringify((patch as Record<string, unknown>)[k])?.slice(0, 40)}`).join(", ")}`);
 }
 
 export async function remove(t: TableName, id: string): Promise<void> {

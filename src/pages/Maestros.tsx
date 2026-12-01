@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { AlertTriangle, PackageSearch, SlidersHorizontal } from "lucide-react";
+import { AlertTriangle, PackageSearch, Search, SlidersHorizontal } from "lucide-react";
+import { consultarDocumento } from "../lib/sunat";
 import { CrudPage } from "../components/CrudPage";
 import { Badge, Field, Modal, useUI } from "../components/ui";
 import { ajustarStock } from "../lib/ops";
@@ -33,15 +34,41 @@ const personaCols = [
   { key: "email", label: "Correo", className: "text-slate-500" },
 ];
 
+/** Autocompleta nombre y dirección desde SUNAT (RUC) o RENIEC (DNI). */
+function BuscarDocumento({ form, setForm, proveedor }: { form: Record<string, unknown>; setForm: (f: Record<string, unknown>) => void; proveedor?: boolean }) {
+  const { toast } = useUI();
+  const [busy, setBusy] = useState(false);
+  const [info, setInfo] = useState<string | null>(null);
+  const buscar = async () => {
+    setBusy(true); setInfo(null);
+    try {
+      const d = await consultarDocumento(String(form.num_doc ?? ""));
+      setForm({ ...form, tipo_doc: d.tipo, razon_social: d.nombre, direccion: d.direccion || form.direccion, ...(proveedor && d.tipo === "RUC" ? { buen_contribuyente: !!d.buen_contribuyente } : {}) });
+      if (d.tipo === "RUC") setInfo(`${d.estado ?? ""} · ${d.condicion ?? ""}${d.agente_retencion ? " · agente de retención" : ""}${d.buen_contribuyente ? " · buen contribuyente" : ""}`);
+    } catch (e) { toast(e instanceof Error ? e.message : "No se pudo consultar", "error"); }
+    finally { setBusy(false); }
+  };
+  return (
+    <div className="flex flex-wrap items-center gap-2 rounded-lg bg-brand-50 p-2.5 text-sm dark:bg-brand-500/10">
+      <span className="text-brand-800 dark:text-brand-200">Escribe el RUC o DNI abajo y</span>
+      <button type="button" className="btn-outline py-1 text-xs" disabled={busy} onClick={buscar}><Search className="h-3.5 w-3.5" /> {busy ? "Buscando..." : "Autocompletar desde SUNAT / RENIEC"}</button>
+      {info && <span className={`text-xs ${/ACTIVO · HABIDO/.test(info) ? "text-emerald-700" : "text-red-600"}`}>{info}</span>}
+    </div>
+  );
+}
+
 export function Clientes() {
   return <CrudPage table="clientes" title="Clientes" subtitle="Directorio de clientes para tus comprobantes de venta." singular="Cliente"
-    columns={personaCols} fields={personaFields} defaults={{ tipo_doc: "RUC" }}
+    columns={[...personaCols, { key: "lista_precio", label: "Precios", value: (r: Cliente) => r.lista_precio ?? "MINORISTA", render: (r: Cliente) => r.lista_precio === "MAYORISTA" ? <Badge tone="green">Mayorista</Badge> : <span className="text-xs text-slate-400">Minorista</span> }]}
+    fields={[...personaFields, { key: "lista_precio", label: "Lista de precios", type: "select", options: ["MINORISTA", "MAYORISTA"] }]} defaults={{ tipo_doc: "RUC", lista_precio: "MINORISTA" }}
+    formExtra={(f, set) => <BuscarDocumento form={f} setForm={set} />}
     validate={(d, rows, id) => docValid(d) ?? unico("num_doc", "documento")(d, rows as unknown as Record<string, unknown>[], id)} />;
 }
 
 export function Proveedores() {
   return <CrudPage table="proveedores" title="Proveedores" subtitle="Empresas a las que les compras mercadería." singular="Proveedor"
-    columns={personaCols} fields={[...personaFields, { key: "cuenta_detraccion", label: "Cta. detracciones (Banco de la Nación)", span: 2 }]} defaults={{ tipo_doc: "RUC" }}
+    columns={personaCols} fields={[...personaFields, { key: "cuenta_detraccion", label: "Cta. detracciones (Banco de la Nación)" }, { key: "buen_contribuyente", label: "Buen contribuyente / exceptuado de retención", type: "boolean" }]} defaults={{ tipo_doc: "RUC", buen_contribuyente: false }}
+    formExtra={(f, set) => <BuscarDocumento form={f} setForm={set} proveedor />}
     validate={(d, rows, id) => docValid(d) ?? unico("num_doc", "documento")(d, rows as unknown as Record<string, unknown>[], id)} />;
 }
 
@@ -85,10 +112,10 @@ export function Productos() {
     }}
     columns={[
       { key: "codigo", label: "Código", className: "tabular-nums text-slate-500" },
-      { key: "nombre", label: "Producto", className: "font-medium" },
+      { key: "nombre", label: "Producto", className: "font-medium", render: (r: Producto) => <div><p className="font-medium">{r.nombre}</p>{(r.codigo_barras || r.maneja_lotes) && <p className="text-xs text-slate-400">{r.codigo_barras ? `▮▯ ${r.codigo_barras}` : ""}{r.maneja_lotes ? " · con lotes" : ""}</p>}</div> },
       { key: "categoria", label: "Categoría", render: (r: Producto) => <Badge>{r.categoria}</Badge> },
       { key: "precio_compra", label: "P. compra", align: "right", render: (r: Producto) => fmtMoney(r.precio_compra) },
-      { key: "precio_venta", label: "P. venta", align: "right", render: (r: Producto) => fmtMoney(r.precio_venta) },
+      { key: "precio_venta", label: "P. venta", align: "right", render: (r: Producto) => <div>{fmtMoney(r.precio_venta)}{r.precio_mayorista ? <p className="text-xs text-emerald-600">x mayor {fmtMoney(r.precio_mayorista)}{r.cantidad_mayorista ? ` (desde ${r.cantidad_mayorista})` : ""}</p> : null}</div> },
       { key: "margen", label: "Margen", align: "right", value: (r: Producto) => r.precio_venta ? Math.round(((r.precio_venta - r.precio_compra) / r.precio_venta) * 100) : 0, render: (r: Producto) => `${r.precio_venta ? Math.round(((r.precio_venta - r.precio_compra) / r.precio_venta) * 100) : 0}%` },
       { key: "stock", label: "Stock", align: "right", render: (r: Producto) => (
         <span className="inline-flex items-center gap-2">
@@ -103,10 +130,14 @@ export function Productos() {
       { key: "unidad", label: "Unidad", type: "select", options: ["UND", "BOL", "BOT", "PAQ", "LAT", "CAJ", "KG", "LT"] },
       { key: "precio_compra", label: "Precio de compra (inc. IGV)", type: "number", required: true },
       { key: "precio_venta", label: "Precio de venta (inc. IGV)", type: "number", required: true },
+      { key: "precio_mayorista", label: "Precio por mayor (opcional)", type: "number" },
+      { key: "cantidad_mayorista", label: "Precio por mayor desde (unidades)", type: "number", step: "1", hint: "Déjalo en 0 para usarlo solo con clientes mayoristas" },
+      { key: "codigo_barras", label: "Código de barras", hint: "Para venderlo escaneando con la cámara o un lector" },
+      { key: "maneja_lotes", label: "Controlar lotes y vencimiento", type: "boolean" },
       { key: "stock_minimo", label: "Stock mínimo", type: "number", step: "1" },
       { key: "stock", label: "Stock inicial", type: "number", step: "1" },
     ]}
-    defaults={{ categoria: "Abarrotes", unidad: "UND", stock: 0, stock_minimo: 5, precio_compra: 0, precio_venta: 0 }}
+    defaults={{ categoria: "Abarrotes", unidad: "UND", stock: 0, stock_minimo: 5, precio_compra: 0, precio_venta: 0, precio_mayorista: 0, cantidad_mayorista: 0, codigo_barras: "", maneja_lotes: false }}
     validate={(d, rows, id) => (Number(d.precio_venta) < Number(d.precio_compra) ? "El precio de venta es menor que el de compra" : unico("codigo", "código")(d, rows as unknown as Record<string, unknown>[], id))}
     extraActions={(r, reload) => <AjusteStock p={r} onDone={reload} />} />;
 }
@@ -144,6 +175,8 @@ export function RRHH() {
       { key: "sistema_pension", label: "Sistema de pensiones", type: "select", options: SISTEMAS },
       { key: "asignacion_familiar", label: "Asignación familiar (hijos)", type: "select", options: ["NO", "SI"] },
       { key: "estado", label: "Estado", type: "select", options: ["ACTIVO", "CESADO"] },
+      { key: "email", label: "Correo con el que entra al ERP", type: "email", hint: "Así podrá ver sus boletas de pago, asistencia y vacaciones" },
+      { key: "fecha_cese", label: "Fecha de cese", type: "date" },
     ]}
     defaults={{ area: "Ventas", estado: "ACTIVO", sueldo: PARAMS.RMV, sistema_pension: "ONP", asignacion_familiar: "NO" }}
     validate={(d, rows, id) => (!/^\d{8}$/.test(String(d.dni)) ? "El DNI debe tener 8 dígitos" : Number(d.sueldo) < PARAMS.RMV ? `El sueldo no puede ser menor a la RMV (S/ ${PARAMS.RMV})` : unico("dni", "DNI")(d, rows as unknown as Record<string, unknown>[], id))} />;

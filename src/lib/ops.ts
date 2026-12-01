@@ -1,6 +1,6 @@
 import * as db from "./db";
 import type { Gasto, Almacen, Caja, Compra, Cotizacion, Empleado, Item, OrdenCompra, Planilla, Producto, Traslado, Venta } from "./types";
-import { desglose, round2, today } from "./utils";
+import { desglose, enSoles, round2, today } from "./utils";
 import { calcular, semestre, totales } from "./planilla";
 
 /** Operaciones de negocio: cada una mueve stock, kardex y finanzas de forma coherente. */
@@ -15,8 +15,9 @@ async function moverStock(p: Producto, delta: number, tipo: "ENTRADA" | "SALIDA"
   p.stock = nuevo;
 }
 
-export async function siguienteNumero(tipo: Venta["tipo_comprobante"]) {
-  const serie = tipo === "FACTURA" ? "F001" : tipo === "BOLETA" ? "B001" : "NV01";
+export async function siguienteNumero(tipo: Venta["tipo_comprobante"], deFactura = true) {
+  const emp = (await db.list("empresa"))[0];
+  const serie = tipo === "FACTURA" ? emp?.serie_factura || "F001" : tipo === "BOLETA" ? emp?.serie_boleta || "B001" : tipo === "NOTA DE CREDITO" ? (deFactura ? "FC01" : "BC01") : "NV01";
   const ventas = await db.list("ventas");
   const max = ventas.filter((v) => v.numero.startsWith(serie)).reduce((m, v) => Math.max(m, Number(v.numero.split("-")[1]) || 0), 0);
   return `${serie}-${String(max + 1).padStart(6, "0")}`;
@@ -32,10 +33,85 @@ export async function registrarVenta(data: Omit<Venta, "id" | "numero" | "subtot
   const numero = await siguienteNumero(data.tipo_comprobante);
   const tot = desglose(data.items.reduce((a, i) => a + i.importe, 0));
   const credito = data.condicion === "CREDITO";
-  const venta = await db.insert("ventas", { ...data, condicion: data.condicion ?? "CONTADO", numero, ...tot, estado: "EMITIDA", pagado: credito ? 0 : tot.total });
+  const items = await consumirLotes(data.items, productos);
+  const venta = await db.insert("ventas", { ...data, items, moneda: data.moneda ?? "PEN", condicion: data.condicion ?? "CONTADO", numero, ...tot, estado: "EMITIDA", pagado: credito ? 0 : tot.total, sunat_estado: data.tipo_comprobante === "NOTA DE VENTA" ? null : "NO ENVIADO" });
   for (const it of data.items) await moverStock(productos.find((x) => x.id === it.producto_id)!, -it.cantidad, "SALIDA", numero);
-  if (!credito) await db.insert("finanzas", { fecha: data.fecha, tipo: "INGRESO", categoria: "Ventas", descripcion: `Venta ${numero}`, monto: tot.total, referencia: numero });
+  if (!credito) await db.insert("finanzas", { fecha: data.fecha, tipo: "INGRESO", categoria: "Ventas", descripcion: `Venta ${numero}${data.moneda === "USD" ? ` (US$ ${tot.total} × ${data.tipo_cambio})` : ""}`, monto: enSoles(tot.total, data), referencia: numero });
   return venta;
+}
+
+/**
+ * Nota de crédito por devolución o descuento: reingresa al stock lo devuelto y, si la venta ya estaba pagada,
+ * registra la salida del dinero devuelto; si estaba al crédito, rebaja la deuda del cliente.
+ */
+export async function registrarNotaCreditoVenta(v: Venta, items: Item[], motivo: string, reingresar: boolean, metodoDevolucion = "Efectivo") {
+  if (v.estado !== "EMITIDA" || v.tipo_comprobante === "NOTA DE CREDITO") throw new Error("Solo se emiten notas de crédito sobre comprobantes emitidos");
+  if (v.tipo_comprobante === "NOTA DE VENTA") throw new Error("Las notas de venta no admiten nota de crédito: anúlala");
+  if (!items.length) throw new Error("Indica qué se devuelve");
+  const previas = (await db.list("ventas")).filter((x) => x.tipo_comprobante === "NOTA DE CREDITO" && x.referencia === v.numero && x.estado === "EMITIDA");
+  for (const it of items) {
+    const orig = v.items.find((i) => i.producto_id === it.producto_id);
+    const yaDevuelto = previas.reduce((a, n) => a + (n.items.find((i) => i.producto_id === it.producto_id)?.cantidad ?? 0), 0);
+    if (!orig || it.cantidad > orig.cantidad - yaDevuelto + 0.0001) throw new Error(`No se puede devolver más de lo vendido de "${it.nombre}"`);
+  }
+  const numero = await siguienteNumero("NOTA DE CREDITO", v.tipo_comprobante === "FACTURA");
+  const tot = desglose(items.reduce((a, i) => a + i.importe, 0));
+  const tope = round2(v.total + previas.reduce((a, n) => a + n.total, 0));
+  if (tot.total > tope + 0.01) throw new Error(`La nota de crédito no puede superar ${tope}`);
+  const nc = await db.insert("ventas", {
+    numero, fecha: today(), tipo_comprobante: "NOTA DE CREDITO", cliente_id: v.cliente_id, cliente_nombre: v.cliente_nombre, cliente_doc: v.cliente_doc,
+    metodo_pago: metodoDevolucion, items, subtotal: -tot.subtotal, igv: -tot.igv, total: -tot.total, estado: "EMITIDA", condicion: "CONTADO", vencimiento: null,
+    pagado: -tot.total, moneda: v.moneda ?? "PEN", tipo_cambio: v.tipo_cambio ?? null, referencia: v.numero, motivo, sunat_estado: "NO ENVIADO",
+  });
+  if (reingresar) {
+    const productos = await db.list("productos");
+    for (const it of items) { const p = productos.find((x) => x.id === it.producto_id); if (p) await moverStock(p, it.cantidad, "ENTRADA", `Devolución ${numero}`); }
+  }
+  const saldo = saldoDe(v);
+  const aDeuda = Math.min(saldo, tot.total);
+  if (aDeuda > 0) {
+    await db.update("ventas", v.id, { pagado: round2(pagadoDe(v) + aDeuda) });
+    await db.insert("pagos", { fecha: today(), tipo: "COBRO", documento_id: v.id, documento_numero: v.numero, tercero: v.cliente_nombre, monto: aDeuda, metodo: `Nota de crédito ${numero}` });
+  }
+  const aDevolver = round2(tot.total - aDeuda);
+  if (aDevolver > 0) await db.insert("finanzas", { fecha: today(), tipo: "EGRESO", categoria: "Devoluciones", descripcion: `Devolución al cliente · ${numero} (${v.numero})`, monto: enSoles(aDevolver, v), referencia: numero });
+  return nc;
+}
+
+/** Precio que corresponde según la lista del cliente o la cantidad (mayorista desde N unidades). */
+export function precioPara(p: Producto, cantidad: number, lista?: string | null) {
+  if (p.precio_mayorista && (lista === "MAYORISTA" || (p.cantidad_mayorista && cantidad >= p.cantidad_mayorista))) return p.precio_mayorista;
+  return p.precio_venta;
+}
+
+/* ---------------- Lotes y vencimientos ---------------- */
+
+/** Descuenta las unidades vendidas de los lotes que vencen primero (FEFO) y anota el lote en la línea. */
+async function consumirLotes(items: Item[], productos: Producto[]): Promise<Item[]> {
+  if (!productos.some((p) => p.maneja_lotes)) return items;
+  const lotes = (await db.list("lotes")).filter((l) => l.cantidad > 0).sort((a, b) => a.vencimiento.localeCompare(b.vencimiento));
+  const res: Item[] = [];
+  for (const it of items) {
+    const p = productos.find((x) => x.id === it.producto_id);
+    if (!p?.maneja_lotes) { res.push(it); continue; }
+    let falta = it.cantidad;
+    const usados: string[] = [];
+    for (const l of lotes.filter((x) => x.producto_id === p.id)) {
+      if (falta <= 0) break;
+      const toma = Math.min(l.cantidad, falta);
+      l.cantidad = round2(l.cantidad - toma); falta = round2(falta - toma);
+      await db.update("lotes", l.id, { cantidad: l.cantidad });
+      usados.push(`${l.lote} (${toma})`);
+    }
+    const primero = lotes.find((x) => x.producto_id === p.id && usados[0]?.startsWith(x.lote));
+    res.push({ ...it, lote: usados.join(", ") || null, vencimiento: primero?.vencimiento ?? null });
+  }
+  return res;
+}
+
+export async function registrarLotes(items: Item[], referencia: string) {
+  for (const it of items) if (it.lote && it.vencimiento)
+    await db.insert("lotes", { producto_id: it.producto_id, producto_nombre: it.nombre, lote: it.lote, vencimiento: it.vencimiento, cantidad: it.cantidad, inicial: it.cantidad, referencia });
 }
 
 export async function anularVenta(v: Venta) {
@@ -56,6 +132,7 @@ export async function registrarCompra(data: Omit<Compra, "id" | "numero" | "subt
   const numero = `OC-${String(max + 1).padStart(6, "0")}`;
   const tot = desglose(data.items.reduce((a, i) => a + i.importe, 0));
   const credito = data.condicion === "CREDITO";
+  await registrarLotes(data.items, numero);
   const compra = await db.insert("compras", { ...data, condicion: data.condicion ?? "CONTADO", numero, ...tot, estado: "REGISTRADA", pagado: credito ? 0 : tot.total });
   for (const it of data.items) {
     const p = productos.find((x) => x.id === it.producto_id);
@@ -65,9 +142,10 @@ export async function registrarCompra(data: Omit<Compra, "id" | "numero" | "subt
   }
   if (!credito) {
     const det = round2(data.detraccion ?? 0);
-    await db.insert("finanzas", { fecha: data.fecha, tipo: "EGRESO", categoria: categoriaFinanzas(data.categoria), descripcion: `Compra a ${data.proveedor_nombre}${det ? " (neto)" : ""}`, monto: round2(tot.total - det), referencia: numero });
+    await db.insert("finanzas", { fecha: data.fecha, tipo: "EGRESO", categoria: categoriaFinanzas(data.categoria), descripcion: `Compra a ${data.proveedor_nombre}${det ? " (neto)" : ""}`, monto: enSoles(round2(tot.total - det), data), referencia: numero });
+    if (data.percepcion) await db.insert("finanzas", { fecha: data.fecha, tipo: "EGRESO", categoria: "Percepciones IGV", descripcion: `Percepción ${data.documento || numero} · ${data.proveedor_nombre}`, monto: round2(data.percepcion), referencia: numero });
     if (det) {
-      await db.insert("finanzas", { fecha: data.fecha, tipo: "EGRESO", categoria: "Detracciones", descripcion: `Detracción ${data.detraccion_pct ?? ""}% · ${data.documento || numero} · ${data.proveedor_nombre}`, monto: det, referencia: numero });
+      await db.insert("finanzas", { fecha: data.fecha, tipo: "EGRESO", categoria: "Detracciones", descripcion: `Detracción ${data.detraccion_pct ?? ""}% · ${data.documento || numero} · ${data.proveedor_nombre}`, monto: enSoles(det, data), referencia: numero });
       await db.update("compras", compra.id, { detraccion_pagada: true });
     }
   }
@@ -110,21 +188,29 @@ export async function registrarCobro(v: Venta, monto: number, metodo: string, fe
   if (monto <= 0 || monto > saldo + 0.001) throw new Error(`El monto debe estar entre S/ 0.01 y el saldo (S/ ${saldo.toFixed(2)})`);
   await db.insert("pagos", { fecha, tipo: "COBRO", documento_id: v.id, documento_numero: v.numero, tercero: v.cliente_nombre, monto: round2(monto), metodo });
   await db.update("ventas", v.id, { pagado: round2(pagadoDe(v) + monto) });
-  await db.insert("finanzas", { fecha, tipo: "INGRESO", categoria: "Cobranzas", descripcion: `Cobro de ${v.numero} · ${v.cliente_nombre}`, monto: round2(monto), referencia: v.numero });
+  await db.insert("finanzas", { fecha, tipo: "INGRESO", categoria: "Cobranzas", descripcion: `Cobro de ${v.numero} · ${v.cliente_nombre}`, monto: enSoles(round2(monto), v), referencia: v.numero });
 }
 
 /** Categoría con la que la compra aparece en el flujo de caja. */
 export const categoriaFinanzas = (cat?: string | null) => (!cat || cat === "Mercadería" ? "Compras" : cat);
 
-export async function registrarPagoProveedor(c: Compra, monto: number, metodo: string, fecha = today(), esDetraccion = false, constancia = "") {
+/** ¿Corresponde retener el 3 % del IGV al pagar esta compra? (empresa agente, proveedor no exceptuado, sin detracción, comprobante > S/ 700). */
+export function aplicaRetencion(c: Compra, agente: boolean | null | undefined, buenContribuyente: boolean | null | undefined) {
+  return !!agente && !buenContribuyente && !c.detraccion && enSoles(c.total, c) > 700 && c.total > 0 && /^F/i.test(c.documento || "F");
+}
+
+export async function registrarPagoProveedor(c: Compra, monto: number, metodo: string, fecha = today(), esDetraccion = false, constancia = "", retener = false) {
   const saldo = saldoDe(c);
   if (monto <= 0 || monto > saldo + 0.001) throw new Error(`El monto debe estar entre S/ 0.01 y el saldo (S/ ${saldo.toFixed(2)})`);
   if (esDetraccion && c.detraccion_pagada) throw new Error("La detracción de esta compra ya fue depositada");
-  await db.insert("pagos", { fecha, tipo: "PAGO", documento_id: c.id, documento_numero: c.numero, tercero: esDetraccion ? `Detracción · ${c.proveedor_nombre}` : c.proveedor_nombre, monto: round2(monto), metodo });
+  const ret = retener && !esDetraccion ? round2(monto * 0.03) : 0;
+  await db.insert("pagos", { fecha, tipo: "PAGO", documento_id: c.id, documento_numero: c.numero, tercero: esDetraccion ? `Detracción · ${c.proveedor_nombre}` : c.proveedor_nombre, monto: round2(monto - ret), metodo });
+  if (ret) await db.insert("pagos", { fecha, tipo: "PAGO", documento_id: c.id, documento_numero: c.numero, tercero: c.proveedor_nombre, monto: ret, metodo: "Retención IGV 3 %" });
   await db.update("compras", c.id, { pagado: round2(pagadoDe(c) + monto), ...(esDetraccion ? { detraccion_pagada: true, detraccion_constancia: constancia || null, detraccion_fecha: fecha } : {}) });
   await db.insert("finanzas", esDetraccion
     ? { fecha, tipo: "EGRESO", categoria: "Detracciones", descripcion: `Detracción de ${c.documento || c.numero} · ${c.proveedor_nombre}`, monto: round2(monto), referencia: c.numero }
-    : { fecha, tipo: "EGRESO", categoria: categoriaFinanzas(c.categoria) === "Compras" ? "Pago a proveedores" : categoriaFinanzas(c.categoria), descripcion: `Pago de ${c.numero} · ${c.proveedor_nombre}`, monto: round2(monto), referencia: c.numero });
+    : { fecha, tipo: "EGRESO", categoria: categoriaFinanzas(c.categoria) === "Compras" ? "Pago a proveedores" : categoriaFinanzas(c.categoria), descripcion: `Pago de ${c.numero} · ${c.proveedor_nombre}${retener ? " (neto de retención 3 %)" : ""}`, monto: enSoles(round2(monto - ret), c), referencia: c.numero });
+  if (ret) await db.update("compras", c.id, { retencion: round2((c.retencion ?? 0) + ret) }); // se declara y paga a SUNAT (PDT 626)
 }
 
 /* ---------------- Cotizaciones ---------------- */

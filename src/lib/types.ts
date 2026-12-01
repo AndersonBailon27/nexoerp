@@ -8,6 +8,8 @@ export interface Cliente extends Base {
   telefono?: string;
   direccion?: string;
   cuenta_detraccion?: string | null; // solo proveedores: cuenta en el Banco de la Nación
+  lista_precio?: "MINORISTA" | "MAYORISTA" | null; // solo clientes
+  buen_contribuyente?: boolean | null; // solo proveedores: exceptuado de retención del IGV
 }
 export type Proveedor = Cliente;
 
@@ -21,14 +23,19 @@ export interface Producto extends Base {
   stock: number;
   stock_minimo: number;
   stock_almacenes?: Record<string, number> | null; // stock por almacén (id → cantidad)
+  codigo_barras?: string | null;
+  precio_mayorista?: number | null;
+  cantidad_mayorista?: number | null; // desde cuántas unidades aplica el precio mayorista
+  maneja_lotes?: boolean | null; // productos con lote y fecha de vencimiento
 }
 
-export interface Item { producto_id: string; codigo: string; nombre: string; cantidad: number; precio: number; importe: number }
+export interface Item { producto_id: string; codigo: string; nombre: string; cantidad: number; precio: number; importe: number; descuento?: number; lote?: string | null; vencimiento?: string | null }
+export type Moneda = "PEN" | "USD";
 
 export interface Venta extends Base {
   numero: string;
   fecha: string;
-  tipo_comprobante: "BOLETA" | "FACTURA" | "NOTA DE VENTA";
+  tipo_comprobante: "BOLETA" | "FACTURA" | "NOTA DE VENTA" | "NOTA DE CREDITO";
   cliente_id: string | null;
   cliente_nombre: string;
   cliente_doc: string;
@@ -42,6 +49,14 @@ export interface Venta extends Base {
   vencimiento?: string | null;
   pagado?: number;
   cotizacion_numero?: string | null;
+  moneda?: Moneda;
+  tipo_cambio?: number | null;
+  referencia?: string | null; // nota de crédito: comprobante que modifica
+  motivo?: string | null;
+  sunat_estado?: "NO ENVIADO" | "ACEPTADO" | "OBSERVADO" | "RECHAZADO" | "ERROR" | null;
+  sunat_mensaje?: string | null;
+  sunat_enlace?: string | null; // PDF/XML del proveedor de facturación electrónica
+  sunat_hash?: string | null;
 }
 export type Condicion = "CONTADO" | "CREDITO";
 
@@ -69,6 +84,10 @@ export interface Compra extends Base {
   archivo?: string | null; // ruta del PDF/imagen original guardado
   guias?: string[] | null; // guías de remisión relacionadas
   orden_id?: string | null; // orden de compra que atiende
+  moneda?: Moneda;
+  tipo_cambio?: number | null;
+  retencion?: number | null; // retención del IGV (3 %) cuando la empresa es agente de retención
+  percepcion?: number | null; // percepción del IGV cobrada por el proveedor
 }
 
 export interface Kardex extends Base {
@@ -100,6 +119,8 @@ export interface Empleado extends Base {
   estado: "ACTIVO" | "CESADO";
   sistema_pension?: SistemaPension;
   asignacion_familiar?: "SI" | "NO";
+  email?: string | null; // para que vea sus boletas, asistencia y vacaciones
+  fecha_cese?: string | null;
 }
 export type SistemaPension = "ONP" | "AFP Habitat" | "AFP Integra" | "AFP Prima" | "AFP Profuturo";
 
@@ -246,6 +267,90 @@ export interface Empresa extends Base {
   direccion: string;
   telefono: string;
   email: string;
+  agente_retencion?: boolean | null;
+  serie_factura?: string | null;
+  serie_boleta?: string | null;
+}
+
+/** Configuración reservada (tokens de servicios externos). Solo la lee el administrador y el servidor. */
+export interface ConfigPrivada extends Base {
+  facturador: "NINGUNO" | "NUBEFACT";
+  facturador_ruta: string | null;
+  facturador_token: string | null;
+  consulta_token: string | null; // token de decolecta (consulta RUC/DNI y tipo de cambio)
+  envio_automatico: boolean;
+}
+
+export interface CuentaBancaria extends Base {
+  banco: string;
+  nombre: string;
+  numero: string;
+  cci: string | null;
+  moneda: Moneda;
+  saldo_inicial: number;
+  activa: boolean;
+}
+
+export interface MovimientoBanco extends Base {
+  cuenta_id: string;
+  fecha: string;
+  descripcion: string;
+  monto: number; // + abono, − cargo
+  referencia: string | null;
+  conciliado: boolean;
+  finanza_id: string | null; // movimiento del flujo de caja con el que se concilió
+}
+
+export interface Presupuesto extends Base {
+  periodo: string; // AAAA-MM
+  categoria: string;
+  tipo: "EGRESO" | "INGRESO";
+  monto: number;
+}
+
+export interface Activo extends Base {
+  codigo: string;
+  nombre: string;
+  tipo: string;
+  fecha_adquisicion: string;
+  costo: number;
+  tasa: number; // % anual de depreciación
+  valor_residual: number;
+  ubicacion: string | null;
+  responsable: string | null;
+  estado: "ACTIVO" | "BAJA";
+  fecha_baja: string | null;
+}
+
+export interface Lote extends Base {
+  producto_id: string;
+  producto_nombre: string;
+  lote: string;
+  vencimiento: string;
+  cantidad: number;
+  inicial: number;
+  referencia: string | null;
+}
+
+export interface Asistencia extends Base {
+  empleado_id: string;
+  empleado_nombre: string;
+  fecha: string;
+  entrada: string | null; // HH:MM
+  salida: string | null;
+  estado: "PRESENTE" | "TARDANZA" | "FALTA" | "PERMISO" | "VACACIONES";
+  observacion: string | null;
+}
+
+export interface Vacacion extends Base {
+  empleado_id: string;
+  empleado_nombre: string;
+  desde: string;
+  hasta: string;
+  dias: number;
+  estado: "PENDIENTE" | "APROBADA" | "RECHAZADA";
+  motivo: string | null;
+  solicitado_por: string;
 }
 
 export interface Tables {
@@ -268,5 +373,13 @@ export interface Tables {
   cajas: Caja;
   auditoria: Auditoria;
   gastos: Gasto;
+  config_privada: ConfigPrivada;
+  cuentas_bancarias: CuentaBancaria;
+  movimientos_banco: MovimientoBanco;
+  presupuestos: Presupuesto;
+  activos: Activo;
+  lotes: Lote;
+  asistencias: Asistencia;
+  vacaciones: Vacacion;
 }
 export type TableName = keyof Tables;

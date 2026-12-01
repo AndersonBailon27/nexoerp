@@ -1,11 +1,18 @@
 import { useEffect, useMemo, useState } from "react";
-import { AlertTriangle, ArrowDownLeft, ArrowUpRight, CalendarClock, HandCoins } from "lucide-react";
+import { MessageCircle, AlertTriangle, ArrowDownLeft, ArrowUpRight, CalendarClock, HandCoins } from "lucide-react";
 import { DataTable } from "../components/DataTable";
 import { Badge, Field, Modal, PageHeader, StatCard, useUI } from "../components/ui";
 import { useTable } from "../lib/hooks";
-import { registrarCobro, registrarPagoProveedor, saldoDe } from "../lib/ops";
+import { aplicaRetencion, registrarCobro, registrarPagoProveedor, saldoDe } from "../lib/ops";
+import * as db from "../lib/db";
 import type { Compra, Venta } from "../lib/types";
-import { fmtDate, fmtMoney, round2, today } from "../lib/utils";
+import { fmtDate, fmtMoney, round2, today, waLink } from "../lib/utils";
+
+/** Mensaje amable de cobranza para WhatsApp. */
+function recordatorio(v: Venta, empresa?: string) {
+  const vencido = (v.vencimiento ?? "") < today();
+  return `Hola ${v.cliente_nombre}, le saluda ${empresa ?? "nuestra empresa"}. Le recordamos que ${v.tipo_comprobante.toLowerCase()} ${v.numero} tiene un saldo pendiente de ${fmtMoney(saldoDe(v), v.moneda ?? "PEN")}${v.vencimiento ? `, ${vencido ? "vencido desde" : "con vencimiento el"} ${fmtDate(v.vencimiento)}` : ""}. Si ya realizó el pago, por favor envíenos la constancia. ¡Muchas gracias!`;
+}
 
 type Doc = Venta | Compra;
 const diasPara = (venc?: string | null) => (venc ? Math.round((new Date(venc + "T12:00:00").getTime() - new Date(today() + "T12:00:00").getTime()) / 86400000) : 0);
@@ -30,12 +37,21 @@ export function CobroModal({ doc, kind, onClose, onDone }: { doc: Doc | null; ki
   const [busy, setBusy] = useState(false);
   const [esDet, setEsDet] = useState(false);
   const [constancia, setConstancia] = useState("");
+  const [retener, setRetener] = useState(false);
+  const [puedeRetener, setPuedeRetener] = useState(false);
   const compra = kind === "compra" ? (doc as Compra | null) : null;
   const detPend = compra?.detraccion && !compra.detraccion_pagada ? compra.detraccion : 0;
   useEffect(() => {
     if (!doc) return;
     setFecha(today()); setEsDet(false); setConstancia("");
     setMonto(round2(saldoDe(doc) - detPend));
+    setRetener(false); setPuedeRetener(false);
+    if (kind === "compra") (async () => {
+      const [emp, provs] = await Promise.all([db.list("empresa"), db.list("proveedores")]);
+      const p = provs.find((x) => x.id === (doc as Compra).proveedor_id);
+      const aplica = aplicaRetencion(doc as Compra, emp[0]?.agente_retencion, p?.buen_contribuyente);
+      setPuedeRetener(aplica); setRetener(aplica);
+    })();
   }, [doc]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!doc) return null;
   const saldo = saldoDe(doc);
@@ -44,7 +60,7 @@ export function CobroModal({ doc, kind, onClose, onDone }: { doc: Doc | null; ki
     setBusy(true);
     try {
       if (kind === "venta") await registrarCobro(doc as Venta, Number(monto), metodo, fecha);
-      else await registrarPagoProveedor(doc as Compra, Number(monto), esDet ? "Depósito Banco de la Nación" : metodo, fecha, esDet, constancia.trim());
+      else await registrarPagoProveedor(doc as Compra, Number(monto), esDet ? "Depósito Banco de la Nación" : metodo, fecha, esDet, constancia.trim(), retener && !esDet);
       toast(kind === "venta" ? "Cobro registrado" : "Pago registrado");
       onDone();
     } catch (e) { toast(e instanceof Error ? e.message : "Error", "error"); }
@@ -55,11 +71,11 @@ export function CobroModal({ doc, kind, onClose, onDone }: { doc: Doc | null; ki
       footer={<><button className="btn-outline" onClick={onClose}>Cancelar</button><button className="btn-primary" onClick={save} disabled={busy}>{busy ? "Guardando..." : "Guardar"}</button></>}>
       <div className="mb-4 grid grid-cols-3 gap-3 rounded-lg bg-slate-50 p-3 text-sm dark:bg-slate-800/50">
         <div><p className="text-xs text-slate-500">{kind === "venta" ? "Cliente" : "Proveedor"}</p><p className="font-medium">{tercero}</p></div>
-        <div><p className="text-xs text-slate-500">Total</p><p className="font-medium">{fmtMoney(doc.total)}</p></div>
-        <div><p className="text-xs text-slate-500">Saldo</p><p className="font-semibold text-amber-600">{fmtMoney(saldo)}</p></div>
+        <div><p className="text-xs text-slate-500">Total</p><p className="font-medium">{fmtMoney(doc.total, doc.moneda ?? "PEN")}</p></div>
+        <div><p className="text-xs text-slate-500">Saldo</p><p className="font-semibold text-amber-600">{fmtMoney(saldo, doc.moneda ?? "PEN")}</p></div>
       </div>
       <div className="grid gap-4 sm:grid-cols-3">
-        <Field label="Monto (S/)"><input className="input" type="number" step="0.01" min="0.01" max={saldo} value={monto} onChange={(e) => setMonto(Number(e.target.value))} /></Field>
+        <Field label={`Monto (${doc.moneda === "USD" ? "US$" : "S/"})`}><input className="input" type="number" step="0.01" min="0.01" max={saldo} value={monto} onChange={(e) => setMonto(Number(e.target.value))} /></Field>
         <Field label="Método"><select className="input" value={metodo} onChange={(e) => setMetodo(e.target.value)}>{["Transferencia", "Efectivo", "Yape", "Plin", "Cheque", "Depósito"].map((m) => <option key={m}>{m}</option>)}</select></Field>
         <Field label="Fecha"><input className="input" type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} /></Field>
       </div>
@@ -72,6 +88,12 @@ export function CobroModal({ doc, kind, onClose, onDone }: { doc: Doc | null; ki
           <button className="btn-outline py-1" onClick={() => setMonto(round2(saldo / 2))}>50 %</button>
         </>}
       </div>
+      {puedeRetener && !esDet && (
+        <label className="mt-3 flex items-start gap-2 rounded-lg bg-blue-50 p-2.5 text-xs text-blue-900 dark:bg-blue-500/10 dark:text-blue-100">
+          <input type="checkbox" className="mt-0.5" checked={retener} onChange={(e) => setRetener(e.target.checked)} />
+          <span>Retener el 3 % del IGV ({fmtMoney(round2(Number(monto) * 0.03), doc.moneda ?? "PEN")}). Al proveedor se le paga {fmtMoney(round2(Number(monto) * 0.97), doc.moneda ?? "PEN")} y la retención se declara y paga a SUNAT (PDT 626).</span>
+        </label>
+      )}
       {detPend > 0 && (
         <p className="mt-3 rounded-lg bg-amber-50 p-2.5 text-xs text-amber-800 dark:bg-amber-500/10 dark:text-amber-200">
           Esta compra tiene detracción de {fmtMoney(detPend)} ({compra?.detraccion_pct ?? "–"} %{compra?.detraccion_codigo ? `, código ${compra.detraccion_codigo}` : ""}).
@@ -88,6 +110,8 @@ export default function Cuentas() {
   const ventas = useTable("ventas");
   const compras = useTable("compras");
   const pagos = useTable("pagos");
+  const clientes = useTable("clientes");
+  const empresa = useTable("empresa");
   const [tab, setTab] = useState<"cobrar" | "pagar" | "historial">("cobrar");
   const [sel, setSel] = useState<{ doc: Doc; kind: "venta" | "compra" } | null>(null);
   const [soloPend, setSoloPend] = useState(true);
@@ -158,7 +182,11 @@ export default function Cuentas() {
             { key: "total", label: "Total", align: "right", render: (r) => fmtMoney(r.total) },
             { key: "saldo", label: "Saldo", align: "right", value: (r) => saldoDe(r), render: (r) => <span className={`font-semibold ${saldoDe(r) > 0 ? "text-amber-600" : "text-emerald-600"}`}>{fmtMoney(saldoDe(r))}</span> },
           ]}
-          actions={(r) => saldoDe(r) > 0 ? <button className="btn-outline py-1 text-xs" onClick={() => setSel({ doc: r, kind: "venta" })}><HandCoins className="h-3.5 w-3.5" /> Cobrar</button> : null} />
+          actions={(r) => saldoDe(r) > 0 ? <>
+            <a className="btn-ghost p-1.5 text-emerald-600" title="Recordar el pago por WhatsApp" target="_blank" rel="noreferrer"
+              href={waLink(clientes.rows.find((c) => c.id === r.cliente_id)?.telefono, recordatorio(r, empresa.rows[0]?.razon_social))}><MessageCircle className="h-4 w-4" /></a>
+            <button className="btn-outline py-1 text-xs" onClick={() => setSel({ doc: r, kind: "venta" })}><HandCoins className="h-3.5 w-3.5" /> Cobrar</button>
+          </> : null} />
       )}
       {tab === "pagar" && (
         <DataTable rows={credCompras} loading={compras.loading} exportName="cuentas-por-pagar"

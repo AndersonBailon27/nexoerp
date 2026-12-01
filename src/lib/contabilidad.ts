@@ -1,5 +1,5 @@
 import type { Compra, MovFinanza, Pago, Planilla, Producto, Proveedor, Venta } from "./types";
-import { round2 } from "./utils";
+import { enSoles, round2 } from "./utils";
 
 /* ===================================================================== */
 /*  PLE de SUNAT: Registro de Ventas (14.1) y Registro de Compras (8.1)   */
@@ -31,12 +31,16 @@ export function registroVentas(ventas: Venta[], periodo: string): FilaPLE[] {
       const { serie, numero } = serieNumero(v.numero);
       const anulada = v.estado === "ANULADA";
       const docCli = v.cliente_doc && v.cliente_doc !== "-" ? v.cliente_doc : "";
-      const base = anulada ? 0 : v.subtotal, igv = anulada ? 0 : v.igv, total = anulada ? 0 : v.total;
+      const base = anulada ? 0 : enSoles(v.subtotal, v), igv = anulada ? 0 : enSoles(v.igv, v), total = anulada ? 0 : enSoles(v.total, v);
+      const esNC = v.tipo_comprobante === "NOTA DE CREDITO";
+      const ref = esNC && v.referencia ? serieNumero(v.referencia) : null;
+      const orig = ref ? ventas.find((x) => x.numero === v.referencia) : undefined;
       const campos = [
-        per, v.numero, `M${k + 1}`, dmy(v.fecha), dmy(v.vencimiento), v.tipo_comprobante === "FACTURA" ? "01" : "03", serie, numero, "",
+        per, v.numero, `M${k + 1}`, dmy(v.fecha), dmy(v.vencimiento), esNC ? "07" : v.tipo_comprobante === "FACTURA" ? "01" : "03", serie, numero, "",
         docCli ? tipoDocId(docCli) : "0", docCli || "0", limpia(v.cliente_nombre || "CLIENTES VARIOS"),
         "0.00", f2(base), "0.00", f2(igv), "0.00", "0.00", "0.00", "0.00", "0.00", "0.00", "0.00", "0.00", f2(total),
-        "PEN", "1.000", "", "", "", "", "", "", "", anulada ? "2" : "1",
+        v.moneda === "USD" ? "USD" : "PEN", (v.moneda === "USD" ? v.tipo_cambio ?? 1 : 1).toFixed(3),
+        orig ? dmy(orig.fecha) : "", ref ? (v.referencia!.startsWith("F") ? "01" : "03") : "", ref?.serie ?? "", ref?.numero ?? "", "", "", "", anulada ? "2" : "1",
       ];
       return { campos, doc: v.numero, tercero: v.cliente_nombre, base, igv, total };
     });
@@ -57,12 +61,12 @@ export function registroCompras(compras: Compra[], proveedores: Proveedor[], per
       const campos = [
         per, c.numero, `M${k + 1}`, dmy(c.fecha), dmy(c.vencimiento), nc ? "07" : serie.startsWith("B") ? "03" : "01", serie, "", numero, "",
         tipoDocId(prov?.num_doc ?? ""), prov?.num_doc ?? "", limpia(c.proveedor_nombre),
-        f2(c.subtotal), f2(c.igv), "0.00", "0.00", "0.00", "0.00", "0.00", "0.00", "0.00", "0.00", f2(c.total),
-        "PEN", "1.000", "", r ? "01" : "", r?.serie ?? "", "", r?.numero ?? "",
+        f2(enSoles(c.subtotal, c)), f2(enSoles(c.igv, c)), "0.00", "0.00", "0.00", "0.00", "0.00", "0.00", "0.00", "0.00", f2(enSoles(c.total, c)),
+        c.moneda === "USD" ? "USD" : "PEN", (c.moneda === "USD" ? c.tipo_cambio ?? 1 : 1).toFixed(3), "", r ? "01" : "", r?.serie ?? "", "", r?.numero ?? "",
         c.detraccion_constancia && c.detraccion_fecha ? dmy(c.detraccion_fecha) : "", c.detraccion_constancia ?? "", "",
         !c.categoria || c.categoria === "Mercadería" ? "1" : "5", "", "", "", "", "", "", "1",
       ];
-      return { campos, doc: c.documento, tercero: c.proveedor_nombre, base: c.subtotal, igv: c.igv, total: c.total };
+      return { campos, doc: c.documento, tercero: c.proveedor_nombre, base: enSoles(c.subtotal, c), igv: enSoles(c.igv, c), total: enSoles(c.total, c) };
     });
 }
 
@@ -74,7 +78,7 @@ export const txtPLE = (filas: FilaPLE[]) => filas.map((f) => f.campos.join("|") 
 
 export const CUENTAS: Record<string, string> = {
   "1011": "Caja", "1041": "Cuentas corrientes operativas", "1212": "Facturas, boletas y otros comprobantes por cobrar", "20111": "Mercaderías manufacturadas",
-  "40111": "IGV - Cuenta propia", "4031": "EsSalud", "4111": "Sueldos y salarios por pagar", "4170": "Administradoras de fondos de pensiones / ONP",
+  "40111": "IGV - Cuenta propia", "40114": "IGV - Régimen de retenciones", "40113": "IGV - Régimen de percepciones", "33": "Propiedad, planta y equipo", "3391": "Depreciación acumulada", "6814": "Depreciación de inmuebles, maquinaria y equipo", "1042": "Cuentas bancarias", "4031": "EsSalud", "4111": "Sueldos y salarios por pagar", "4170": "Administradoras de fondos de pensiones / ONP",
   "4212": "Facturas, boletas y otros comprobantes por pagar", "6011": "Compra de mercaderías", "6111": "Variación de mercaderías",
   "6211": "Sueldos y salarios", "6271": "Régimen de prestaciones de salud (EsSalud)", "6311": "Transporte de carga", "6312": "Correos", "6313": "Alojamiento", "6314": "Alimentación", "6315": "Otros gastos de viaje", "632": "Asesoría y consultoría",
   "634": "Mantenimiento y reparaciones", "6352": "Alquiler de edificaciones", "636": "Servicios básicos", "6371": "Publicidad",
@@ -102,8 +106,15 @@ export function libroDiario(periodo: string, d: { ventas: Venta[]; compras: Comp
   const enMes = (f: string) => f.startsWith(periodo);
   const refs = new Set<string>();
 
-  for (const v of d.ventas.filter((x) => enMes(x.fecha) && x.estado === "EMITIDA")) {
-    refs.add(v.numero);
+  for (const v0 of d.ventas.filter((x) => enMes(x.fecha) && x.estado === "EMITIDA")) {
+    refs.add(v0.numero);
+    const v = { ...v0, total: enSoles(v0.total, v0), igv: enSoles(v0.igv, v0), subtotal: enSoles(v0.subtotal, v0) };
+    if (v.tipo_comprobante === "NOTA DE CREDITO") {
+      add(v.fecha, `Nota de crédito ${v.numero} a ${v.referencia} · ${v.cliente_nombre}`, v.numero, [D("70121", -v.subtotal), D("40111", -v.igv), H("1212", -v.total)]);
+      const costo = round2(v.items.reduce((a, i) => a + i.cantidad * (d.productos.find((p) => p.id === i.producto_id)?.precio_compra ?? 0), 0));
+      add(v.fecha, `Reingreso al almacén por ${v.numero}`, v.numero, [D("20111", costo), H("6911", costo)]);
+      continue;
+    }
     add(v.fecha, `Venta ${v.tipo_comprobante.toLowerCase()} a ${v.cliente_nombre}`, v.numero, [D("1212", v.total), H("40111", v.igv), H("70121", v.subtotal)]);
     const costo = round2(v.items.reduce((a, i) => a + i.cantidad * (d.productos.find((p) => p.id === i.producto_id)?.precio_compra ?? 0), 0));
     add(v.fecha, `Costo de venta ${v.numero}`, v.numero, [D("6911", costo), H("20111", costo)]);
@@ -127,6 +138,7 @@ export function libroDiario(periodo: string, d: { ventas: Venta[]; compras: Comp
   }
   for (const p of d.pagos.filter((x) => enMes(x.fecha))) {
     if (/nota de cr[eé]dito/i.test(p.metodo)) continue; // ya está en el asiento de la nota de crédito
+    if (/^retenci[oó]n/i.test(p.metodo)) { add(p.fecha, `Retención IGV 3 % · ${p.documento_numero} · ${p.tercero}`, p.documento_numero, [D("4212", p.monto), H("40114", p.monto)]); continue; }
     if (p.tipo === "COBRO") add(p.fecha, `Cobro ${p.documento_numero} · ${p.tercero}`, p.documento_numero, [D(caja(p.metodo), p.monto), H("1212", p.monto)]);
     else add(p.fecha, `${/banco de la naci/i.test(p.metodo) ? "Depósito de detracción" : "Pago"} ${p.documento_numero} · ${p.tercero}`, p.documento_numero, [D("4212", p.monto), H(caja(p.metodo), p.monto)]);
   }
@@ -137,6 +149,7 @@ export function libroDiario(periodo: string, d: { ventas: Venta[]; compras: Comp
   // Pago de planillas y otros movimientos de caja que no vienen de un comprobante
   for (const f of d.finanzas.filter((x) => enMes(x.fecha))) {
     if (f.referencia && (refs.has(f.referencia) || d.pagos.some((p) => p.documento_numero === f.referencia))) continue;
+    if (f.categoria === "Devoluciones") { add(f.fecha, f.descripcion, f.referencia ?? "", [D("1212", f.monto), H("1041", f.monto)]); continue; }
     if (f.categoria === "Planilla") { add(f.fecha, f.descripcion, f.referencia ?? "", [D("4111", f.monto), H("1041", f.monto)]); continue; }
     if (["Compras", "Ventas", "Pago a proveedores", "Cobranzas", "Anulaciones", "Detracciones", "Notas de crédito"].includes(f.categoria)) continue;
     if (f.tipo === "EGRESO") add(f.fecha, f.descripcion, f.referencia ?? "", [D(CUENTA_GASTO[f.categoria] ?? (f.categoria === "Servicios" ? "636" : "6599"), f.monto), H("1041", f.monto)]);
