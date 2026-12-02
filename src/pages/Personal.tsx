@@ -1,6 +1,5 @@
-import { imprimir } from "../lib/imprimir";
 import { useMemo, useState } from "react";
-import { CalendarCheck2, Check, Clock, LogIn, LogOut, Palmtree, Printer, UserMinus, X } from "lucide-react";
+import { CalendarCheck2, Check, Clock, LogIn, LogOut, Palmtree, UserMinus, X } from "lucide-react";
 import { Badge, Field, Modal, PageHeader, StatCard, useUI } from "../components/ui";
 import * as db from "../lib/db";
 import { useAuth } from "../lib/auth";
@@ -8,7 +7,7 @@ import { useTable } from "../lib/hooks";
 import { calcularLiquidacion, diasEntre, esTardanza, horaActual, HORA_INGRESO, Liquidacion, resumenAsistencia, saldoVacaciones, TIPOS_AUSENCIA, TOLERANCIA_MIN } from "../lib/personal";
 import type { Asistencia, Empleado, TipoAusencia } from "../lib/types";
 import { cn, enLetras, exportCSV, fmtDate, fmtMoney, today } from "../lib/utils";
-import { Datos, Firmas, Membrete, PieDoc, td, th } from "../components/Documento";
+import { Datos, Firmas, Membrete, PieDoc, td, th, AccionesDoc } from "../components/Documento";
 
 export type Tab = "asistencia" | "vacaciones" | "liquidacion";
 
@@ -197,7 +196,7 @@ export default function Personal({ tab }: { tab: Tab }) {
                 <PieDoc>Cálculo referencial del régimen laboral general (D.S. 001-97-TR CTS, Ley 27735 gratificaciones, D. Leg. 713 vacaciones). No incluye indemnización por despido arbitrario, horas extra ni renta de 5.ª categoría. Emitido el {fmtDate(today())}.</PieDoc>
               </div>
               <div className="mt-6 flex justify-end gap-2">
-                <button className="btn-outline" onClick={imprimir}><Printer className="h-4 w-4" /> Imprimir</button>
+                <AccionesDoc nombre={`Liquidacion ${liq.empleado.nombres}`} />
                 {liq.empleado.estado === "ACTIVO" && <button className="btn-primary" onClick={cesar}><UserMinus className="h-4 w-4" /> Registrar cese y pago</button>}
               </div>
             </div>

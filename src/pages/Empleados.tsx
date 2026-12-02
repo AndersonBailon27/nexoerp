@@ -1,9 +1,8 @@
 import { useState } from "react";
-import { Cake, FileSignature, IdCard, Printer, Users, Wallet } from "lucide-react";
+import { Cake, FileSignature, IdCard, Users, Wallet } from "lucide-react";
 import { CrudPage } from "../components/CrudPage";
-import { Datos, Firmas, Membrete, PieDoc, useEmpresa } from "../components/Documento";
+import { Datos, Firmas, Membrete, PieDoc, useEmpresa, AccionesDoc } from "../components/Documento";
 import { Badge, Modal, StatCard } from "../components/ui";
-import { imprimir } from "../lib/imprimir";
 import { asignacion, PARAMS, SISTEMAS } from "../lib/planilla";
 import { antiguedad, BANCOS, diasHasta, edad, TIPOS_CONTRATO } from "../lib/personal";
 import type { Empleado } from "../lib/types";
@@ -26,7 +25,7 @@ function Ficha({ e }: { e: Empleado }) {
   return (
     <span onClick={(ev) => ev.stopPropagation()}>
       <button className="btn-ghost p-1.5 text-brand-600" title="Ficha del trabajador" onClick={(ev) => { ev.stopPropagation(); setOpen(true); }}><IdCard className="h-4 w-4" /></button>
-      <Modal open={open} onClose={() => setOpen(false)} title="Ficha del trabajador" size="lg" footer={<button className="btn-primary" onClick={imprimir}><Printer className="h-4 w-4" /> Imprimir / PDF</button>}>
+      <Modal open={open} onClose={() => setOpen(false)} title="Ficha del trabajador" size="lg" footer={<AccionesDoc nombre={`Ficha ${e.nombres}`} />}>
         {open && <div id="print-area" className="bg-white text-left text-sm text-slate-800 dark:bg-transparent dark:text-slate-100">
           <Membrete emp={emp} titulo="Ficha del trabajador" numero={`DNI ${e.dni}`}
             extra={<p className={`mx-3 mb-2 rounded px-2 py-0.5 text-[10px] font-bold ${e.estado === "ACTIVO" ? "bg-emerald-100 text-emerald-800" : "bg-slate-200 text-slate-700"}`}>{e.estado}</p>} />

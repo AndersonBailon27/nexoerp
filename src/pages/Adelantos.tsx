@@ -1,12 +1,11 @@
 import { useState } from "react";
-import { Check, Eye, HandCoins, Plus, Printer, Trash2, Users, Wallet, X } from "lucide-react";
+import { Check, Eye, HandCoins, Plus, Trash2, Users, Wallet, X } from "lucide-react";
 import { Badge, Field, Modal, PageHeader, StatCard, useUI } from "../components/ui";
 import { DataTable } from "../components/DataTable";
-import { Datos, Firmas, Membrete, PieDoc, td, th, useEmpresa } from "../components/Documento";
+import { Datos, Firmas, Membrete, PieDoc, td, th, useEmpresa, AccionesDoc } from "../components/Documento";
 import * as db from "../lib/db";
 import { useAuth } from "../lib/auth";
 import { useTable } from "../lib/hooks";
-import { imprimir } from "../lib/imprimir";
 import { aprobarAdelanto } from "../lib/ops";
 import type { Adelanto } from "../lib/types";
 import { cn, enLetras, fmtDate, fmtMoney, round2, today } from "../lib/utils";
@@ -114,7 +113,7 @@ export default function Adelantos() {
         </div>}
       </Modal>
 
-      <Modal open={!!ver} onClose={() => setVer(null)} title="Constancia" size="lg" footer={<button className="btn-primary" onClick={imprimir}><Printer className="h-4 w-4" /> Imprimir / PDF</button>}>
+      <Modal open={!!ver} onClose={() => setVer(null)} title="Constancia" size="lg" footer={<AccionesDoc nombre={ver ? `Constancia ${ver.tipo} ${ver.empleado_nombre}` : "Constancia"} />}>
         {ver && <div id="print-area" className="bg-white text-sm text-slate-800 dark:bg-transparent dark:text-slate-100">
           <Membrete emp={emp} titulo={ver.tipo === "PRÉSTAMO" ? "Constancia de préstamo" : "Constancia de adelanto"} numero={`N.° ${ver.id.slice(-6).toUpperCase()}`}
             extra={<p className="mx-3 mb-2 rounded bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-700">{ETIQUETA[ver.estado].toUpperCase()}</p>} />

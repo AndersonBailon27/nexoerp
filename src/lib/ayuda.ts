@@ -189,7 +189,7 @@ Escribe el **correo con el que entra al ERP** para que use Mi portal. Con el íc
 Queda un ícono como cualquier app. Necesitas internet, salvo el Punto de venta que guarda las ventas sin conexión.` },
   { id: "exportar", titulo: "Exportar a Excel o imprimir en PDF", claves: "excel exportar descargar imprimir pdf reporte tabla",
     texto: `- Casi todas las tablas tienen el botón **Exportar**: descarga un Excel (.xlsx).
-- Los documentos (comprobantes, boletas de pago, órdenes, liquidaciones) tienen **Imprimir / PDF**: en el celular elige "Guardar como PDF".` },
+- Los documentos (comprobantes, boletas de pago, órdenes, cotizaciones, liquidaciones) tienen dos botones: **Imprimir** abre la impresora y **Descargar PDF** baja el archivo directo a tu equipo o celular.` },
 ];
 
 /** Qué hace cada rol, paso a paso. */

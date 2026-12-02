@@ -1,6 +1,5 @@
-import { imprimir } from "../lib/imprimir";
 import { useEffect, useState } from "react";
-import { Ban, Check, ClipboardCheck, ClipboardList, PackageCheck, Pencil, Plus, Printer, Truck } from "lucide-react";
+import { Ban, Check, ClipboardCheck, ClipboardList, PackageCheck, Pencil, Plus, Truck } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { DataTable } from "../components/DataTable";
 import { ItemsEditor } from "../components/ItemsEditor";
@@ -10,7 +9,7 @@ import { useTable } from "../lib/hooks";
 import { guardarOrden } from "../lib/ops";
 import type { Item, OrdenCompra } from "../lib/types";
 import { cn, enLetras, fmtDate, fmtMoney, today } from "../lib/utils";
-import { Datos, Firmas, Membrete, PieDoc, td, th } from "../components/Documento";
+import { Datos, Firmas, Membrete, PieDoc, td, th, AccionesDoc } from "../components/Documento";
 
 const TONO: Record<OrdenCompra["estado"], string> = { PENDIENTE: "amber", APROBADA: "blue", RECIBIDA: "green", ANULADA: "red" };
 const masDias = (f: string, d: number) => new Date(new Date(f + "T12:00:00").getTime() + d * 86400000).toISOString().slice(0, 10);
@@ -119,7 +118,7 @@ export default function Ordenes() {
         footer={ver && <>
           {ver.estado === "PENDIENTE" && <button className="btn-outline" onClick={() => estado(ver, "APROBADA")}><Check className="h-4 w-4" /> Aprobar</button>}
           {ver.estado === "APROBADA" && <button className="btn-outline" onClick={() => nav(`/compras?oc=${ver.id}`)}><PackageCheck className="h-4 w-4" /> Recibir</button>}
-          <button className="btn-primary" onClick={imprimir}><Printer className="h-4 w-4" /> Imprimir / PDF</button>
+          <AccionesDoc nombre={`Orden de compra ${ver.numero}`} />
         </>}>
         {ver && (
           <div id="print-area" className="bg-white text-sm text-slate-800 dark:bg-transparent dark:text-slate-100">

@@ -1,5 +1,8 @@
 import { ReactNode, useEffect, useState } from "react";
+import { Download, Loader2, Printer } from "lucide-react";
 import * as db from "../lib/db";
+import { descargarPDF, imprimir } from "../lib/imprimir";
+import { useUI } from "./ui";
 import type { Empresa } from "../lib/types";
 import { cn } from "../lib/utils";
 
@@ -16,6 +19,26 @@ const iniciales = (s?: string) => (s ?? "Mi empresa").replace(/S\.?A\.?C\.?|E\.?
  * Membrete de documento: logo y datos de la empresa a la izquierda y, a la derecha, el recuadro
  * con RUC, tipo y número del documento (al estilo de los comprobantes peruanos).
  */
+/** Botones para imprimir y para descargar el PDF del documento (#print-area) abierto. */
+export function AccionesDoc({ nombre, principal = "pdf" }: { nombre: string; principal?: "pdf" | "imprimir" }) {
+  const [bajando, setBajando] = useState(false);
+  const { toast } = useUI();
+  const bajar = async () => {
+    setBajando(true);
+    try { await descargarPDF(nombre); toast("PDF descargado"); }
+    catch (e) { toast(e instanceof Error ? e.message : "No se pudo generar el PDF", "error"); }
+    finally { setBajando(false); }
+  };
+  return (
+    <>
+      <button className={principal === "imprimir" ? "btn-primary" : "btn-outline"} onClick={imprimir}><Printer className="h-4 w-4" /> Imprimir</button>
+      <button className={principal === "pdf" ? "btn-primary" : "btn-outline"} onClick={bajar} disabled={bajando}>
+        {bajando ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />} {bajando ? "Generando…" : "Descargar PDF"}
+      </button>
+    </>
+  );
+}
+
 export function Membrete({ emp, titulo, numero, extra }: { emp: Empresa | null; titulo: string; numero?: string; extra?: ReactNode }) {
   return (
     <div className="flex flex-col gap-4 border-b-2 border-slate-800 pb-4 dark:border-slate-300 sm:flex-row sm:items-start sm:justify-between sm:gap-6">

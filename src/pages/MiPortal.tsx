@@ -1,6 +1,6 @@
-import { imprimir } from "../lib/imprimir";
+import { AccionesDoc } from "../components/Documento";
 import { useEffect, useState } from "react";
-import { CalendarCheck2, FileText, HandCoins, LogIn, LogOut, Palmtree, Printer, UserRound } from "lucide-react";
+import { CalendarCheck2, FileText, HandCoins, LogIn, LogOut, Palmtree, UserRound } from "lucide-react";
 import { Badge, Field, Modal, PageHeader, StatCard, useUI } from "../components/ui";
 import * as db from "../lib/db";
 import { useAuth } from "../lib/auth";
@@ -121,7 +121,7 @@ export default function MiPortal() {
         </div>
       </div>
 
-      <Modal open={!!ver} onClose={() => setVer(null)} title="Boleta de pago" size="lg" footer={<button className="btn-primary" onClick={imprimir}><Printer className="h-4 w-4" /> Imprimir / PDF</button>}>
+      <Modal open={!!ver} onClose={() => setVer(null)} title="Boleta de pago" size="lg" footer={<AccionesDoc nombre={ver ? `Boleta de pago ${ver.periodo}` : "Boleta de pago"} />}>
         {ver && <BoletaPago l={ver.linea} p={ver} ingreso={emp.fecha_ingreso} />}
       </Modal>
       <Modal open={!!pedirAde} onClose={() => setPedirAde(null)} title="Solicitar adelanto o préstamo"

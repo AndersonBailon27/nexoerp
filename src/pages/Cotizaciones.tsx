@@ -1,6 +1,6 @@
-import { imprimir } from "../lib/imprimir";
+import { AccionesDoc } from "../components/Documento";
 import { useEffect, useMemo, useState } from "react";
-import { Check, Eye, FilePlus2, FileText, Pencil, Printer, Receipt, Send, X } from "lucide-react";
+import { Check, Eye, FilePlus2, FileText, Pencil, Receipt, Send, X } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { DataTable } from "../components/DataTable";
 import { ItemsEditor } from "../components/ItemsEditor";
@@ -126,7 +126,7 @@ export default function Cotizaciones() {
           {ver.estado === "PENDIENTE" && <><button className="btn-outline text-red-600" onClick={() => estado(ver, "RECHAZADA")}><X className="h-4 w-4" /> Rechazada</button>
             <button className="btn-outline" onClick={() => estado(ver, "ACEPTADA")}><Check className="h-4 w-4" /> Aceptada</button></>}
           {(ver.estado === "PENDIENTE" || ver.estado === "ACEPTADA") && <button className="btn-outline" onClick={() => { setFacturar(ver); setVer(null); }}><Receipt className="h-4 w-4" /> Convertir en venta</button>}
-          <button className="btn-primary" onClick={imprimir}><Printer className="h-4 w-4" /> Imprimir / PDF</button>
+          <AccionesDoc nombre={`Cotizacion ${ver.numero}`} />
         </>}>
         {ver && <Comprobante doc={ver} kind="cotizacion" />}
       </Modal>

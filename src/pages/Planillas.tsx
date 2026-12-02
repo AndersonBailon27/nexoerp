@@ -1,8 +1,7 @@
 import { useSoloLectura } from "../lib/auth";
-import { imprimir } from "../lib/imprimir";
 import { useMemo, useState } from "react";
-import { Banknote, Calculator, Eye, FileText, Printer, Trash2, Users } from "lucide-react";
-import { Membrete, Datos, Firmas, PieDoc, th, td, useEmpresa } from "../components/Documento";
+import { Banknote, Calculator, Eye, FileText, Trash2, Users } from "lucide-react";
+import { Membrete, Datos, Firmas, PieDoc, th, td, useEmpresa, AccionesDoc } from "../components/Documento";
 import { Badge, Field, Modal, PageHeader, StatCard, useUI } from "../components/ui";
 import { DataTable } from "../components/DataTable";
 import { useTable } from "../lib/hooks";
@@ -218,7 +217,7 @@ export default function Planillas() {
       </Modal>
 
       <Modal open={!!boleta} onClose={() => setBoleta(null)} title="Boleta de pago" size="lg"
-        footer={<button className="btn-primary" onClick={imprimir}><Printer className="h-4 w-4" /> Imprimir / PDF</button>}>
+        footer={<AccionesDoc nombre={boleta ? `Boleta ${boleta.p.periodo} ${boleta.l.nombres}` : "Boleta de pago"} />}>
         {boleta && <Boleta l={boleta.l} p={boleta.p} ingreso={empleados.rows.find((e) => e.id === boleta.l.empleado_id)?.fecha_ingreso} />}
       </Modal>
     </>
