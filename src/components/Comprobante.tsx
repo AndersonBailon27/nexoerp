@@ -46,20 +46,21 @@ export function Comprobante({ doc, kind }: { doc: Venta | Compra | Cotizacion; k
         ["Comprobante del proveedor", c?.documento || null],
         ["Guías de remisión", c?.guias?.length ? c.guias.join(", ") : null],
       ]} />
-      <div className="mt-4 overflow-x-auto"><table className="w-full min-w-[520px] border border-slate-300 text-xs dark:border-slate-700">
+      <div className="mt-4 overflow-x-auto"><table className="w-full border border-slate-300 text-xs dark:border-slate-700 sm:min-w-[520px]">
         <thead><tr>
-          <th className={cn(th, "w-10 text-center")}>N.°</th><th className={cn(th, "w-16 text-right")}>Cant.</th><th className={th}>Descripción</th>
-          <th className={cn(th, "w-24 text-right")}>P. unitario</th>{descTotal > 0 && <th className={cn(th, "w-16 text-right")}>Dscto.</th>}<th className={cn(th, "w-24 text-right")}>Importe</th>
+          <th className={cn(th, "hidden w-10 text-center sm:table-cell")}>N.°</th><th className={cn(th, "w-16 text-right")}>Cant.</th><th className={th}>Descripción</th>
+          <th className={cn(th, "hidden w-24 text-right sm:table-cell")}>P. unitario</th>{descTotal > 0 && <th className={cn(th, "hidden w-16 text-right sm:table-cell")}>Dscto.</th>}<th className={cn(th, "w-24 text-right")}>Importe</th>
         </tr></thead>
         <tbody>
           {doc.items.map((i, k) => (
             <tr key={i.producto_id || k}>
-              <td className={cn(td, "text-center text-slate-500")}>{k + 1}</td>
+              <td className={cn(td, "hidden text-center text-slate-500 sm:table-cell")}>{k + 1}</td>
               <td className={cn(td, "text-right tabular-nums")}>{i.cantidad}</td>
               <td className={td}><span className="font-medium">{i.nombre}</span>{i.codigo ? <span className="ml-1 text-[10px] text-slate-400">[{i.codigo}]</span> : null}{!i.producto_id && <span className="ml-1 text-[10px] text-slate-400">(servicio)</span>}
+                <span className="block text-[10px] tabular-nums text-slate-500 sm:hidden">P. unit. {fmtMoney(i.precio)}{i.descuento ? ` · dscto. ${i.descuento} %` : ""}</span>
                 {i.lote ? <span className="block text-[10px] text-slate-500">Lote {i.lote}{i.vencimiento ? ` · vence ${fmtDate(i.vencimiento)}` : ""}</span> : null}</td>
-              <td className={cn(td, "text-right tabular-nums")}>{fmtMoney(i.precio)}</td>
-              {descTotal > 0 && <td className={cn(td, "text-right tabular-nums text-emerald-700")}>{i.descuento ? `${i.descuento} %` : ""}</td>}
+              <td className={cn(td, "hidden text-right tabular-nums sm:table-cell")}>{fmtMoney(i.precio)}</td>
+              {descTotal > 0 && <td className={cn(td, "hidden text-right tabular-nums text-emerald-700 sm:table-cell")}>{i.descuento ? `${i.descuento} %` : ""}</td>}
               <td className={cn(td, "text-right font-medium tabular-nums")}>{fmtMoney(i.importe)}</td>
             </tr>
           ))}
@@ -70,7 +71,7 @@ export function Comprobante({ doc, kind }: { doc: Venta | Compra | Cotizacion; k
           <p className="rounded border border-slate-300 px-3 py-2 text-[11px] font-semibold dark:border-slate-700">{enLetras(doc.total, moneda)}</p>
           {q?.observaciones && <p className="rounded border border-slate-300 px-3 py-2 text-[11px] dark:border-slate-700"><b>Condiciones:</b> {q.observaciones}</p>}
         </div>
-        <table className="w-64 text-xs">
+        <table className="w-full text-xs sm:w-64">
           <tbody>
             {descTotal > 0 && <tr><td className="py-0.5 text-slate-500">Descuentos</td><td className="text-right tabular-nums">−{fmtMoney(descTotal)}</td></tr>}
             <tr><td className="py-0.5 text-slate-500">Op. gravada</td><td className="text-right tabular-nums">{fmtMoney(doc.subtotal)}</td></tr>

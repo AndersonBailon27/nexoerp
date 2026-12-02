@@ -18,8 +18,8 @@ const iniciales = (s?: string) => (s ?? "Mi empresa").replace(/S\.?A\.?C\.?|E\.?
  */
 export function Membrete({ emp, titulo, numero, extra }: { emp: Empresa | null; titulo: string; numero?: string; extra?: ReactNode }) {
   return (
-    <div className="flex items-start justify-between gap-6 border-b-2 border-slate-800 pb-4 dark:border-slate-300">
-      <div className="flex items-start gap-3">
+    <div className="flex flex-col gap-4 border-b-2 border-slate-800 pb-4 dark:border-slate-300 sm:flex-row sm:items-start sm:justify-between sm:gap-6">
+      <div className="flex min-w-0 items-start gap-3">
         <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl bg-brand-700 text-lg font-bold tracking-wide text-white">{iniciales(emp?.razon_social)}</div>
         <div className="leading-snug">
           <p className="text-base font-bold uppercase text-slate-900 dark:text-white">{emp?.razon_social ?? "Mi empresa"}</p>
@@ -27,7 +27,7 @@ export function Membrete({ emp, titulo, numero, extra }: { emp: Empresa | null; 
           <p className="text-xs text-slate-600 dark:text-slate-300">{[emp?.telefono && `Tel. ${emp.telefono}`, emp?.email].filter(Boolean).join(" · ")}</p>
         </div>
       </div>
-      <div className="min-w-[190px] overflow-hidden rounded-lg border-2 border-slate-800 text-center dark:border-slate-300">
+      <div className="w-full shrink-0 overflow-hidden rounded-lg border-2 sm:w-auto sm:min-w-[190px] border-slate-800 text-center dark:border-slate-300">
         <p className="px-4 pt-2 text-xs font-semibold text-slate-700 dark:text-slate-200">R.U.C. {emp?.ruc ?? "—"}</p>
         <p className="bg-slate-800 px-4 py-1.5 text-sm font-bold uppercase tracking-wide text-white dark:bg-slate-200 dark:text-slate-900">{titulo}</p>
         {numero && <p className="px-4 pb-2 pt-1 text-base font-bold tabular-nums text-slate-900 dark:text-white">{numero}</p>}

@@ -70,7 +70,7 @@ export function Modal({ open, onClose, title, children, footer, size = "md" }: {
           <button className="btn-ghost p-1.5" onClick={onClose} aria-label="Cerrar"><X className="h-4 w-4" /></button>
         </div>
         <div className="px-5 py-4">{children}</div>
-        {footer && <div className="flex justify-end gap-2 border-t border-slate-200 px-5 py-3 dark:border-slate-800">{footer}</div>}
+        {footer && <div className="flex flex-wrap justify-end gap-2 border-t border-slate-200 px-5 py-3 dark:border-slate-800 [&>*]:shrink-0">{footer}</div>}
       </div>
     </div>
   );
